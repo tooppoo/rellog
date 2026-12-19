@@ -111,7 +111,7 @@ rellog config-version=1 {
   }
 
   consume {
-    on-fail-create true
+    on-fail-create #true
   }
 }
 -- non_string.expected.txt --
