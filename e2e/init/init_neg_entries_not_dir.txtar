@@ -1,7 +1,0 @@
-
-mkdir .rellog
-exec touch .rellog/entries
-
-! exec rellog init
-! stdout .
-stderr 'Error: failed to create .rellog/entries:'

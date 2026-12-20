@@ -25,7 +25,6 @@
       "extensions": [
         "golang.Go",
         "EditorConfig.EditorConfig",
-        "brody715.txtar",
         "kdl-org.kdl",
         "skellock.just"
       ],

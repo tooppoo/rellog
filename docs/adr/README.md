@@ -1,5 +1,7 @@
 # Architecture Decision Records
 
+Earlier decisions describe the legacy CLI. See [the Phase 1 decision](20261220T041151Z_change-records.md) for the new contract.
+
 This directory contains Architecture Decision Records (ADRs).
 
 An ADR records a decision that affects the architecture, public contract, operational model, or long-term maintainability of the project. It should explain not only what was decided, but why the decision was made and what trade-offs were accepted.

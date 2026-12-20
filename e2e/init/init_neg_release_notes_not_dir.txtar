@@ -1,7 +1,0 @@
-
-mkdir .rellog
-exec touch .rellog/release-notes
-
-! exec rellog init
-! stdout .
-stderr 'Error: failed to create .rellog/release-notes:'

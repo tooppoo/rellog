@@ -1,0 +1,271 @@
+case "capture a change, retry, revise and select a release" {
+  $ echo '{"schemaVersion":1,"id":"cli","revision":1,"intent":"avoid prompts","outcome":"stdin","releases":{"cli/v1":"pending"}}' > change.json
+  assert {
+    exit 0
+  }
+  $ rellog record create change.json --dry-run --format json
+  assert {
+    exit 0
+    stdout contains "planned"
+    stderr empty
+    not {
+      dir <".rellog"> exists
+    }
+  }
+  $ rellog record create - --format json < change.json
+  assert {
+    exit 0
+    stdout contains "completed"
+    file <".rellog/records/cli.json"> contains "pending"
+  }
+  $ rellog record create change.json --format json
+  assert {
+    exit 0
+    stdout contains "\"fileChanges\":[]"
+  }
+  $ rellog record export cli/v1 --format json
+  assert {
+    exit 0
+    stdout contains "pending"
+    stdout contains "avoid prompts"
+  }
+  $ sed 's/pending/included/;s/"revision":1/"revision":2/' change.json | rellog record update -
+  assert {
+    exit 0
+    file <".rellog/records/cli.json"> contains "included"
+  }
+  $ rellog record update change.json --format json
+  assert {
+    exit 5
+    stdout empty
+    stderr contains "REVISION_CONFLICT"
+    file <".rellog/records/cli.json"> contains "included"
+  }
+  $ rellog record validate
+  assert {
+    exit 0
+    stderr empty
+  }
+  $ rellog record list
+  assert {
+    exit 0
+    stdout contains "cli"
+  }
+  $ rellog record export other --format json
+  assert {
+    exit 0
+    stdout contains "unrecorded"
+    not {
+      stdout contains "avoid prompts"
+    }
+  }
+}
+
+case "invalid record is rejected without echoing input" {
+  $ echo '{"token":"private-data"}' | rellog record create - --format json
+  assert {
+    exit 3
+    stdout empty
+    stderr contains "INVALID_RECORD"
+    not {
+      stderr contains "private-data"
+    }
+    not {
+      dir <".rellog"> exists
+    }
+  }
+}
+
+case "help and usage are read only" {
+  $ rellog --help
+  assert {
+    exit 0
+    stdout contains "record"
+  }
+  $ rellog record
+  assert {
+    exit 0
+    stdout contains "export"
+  }
+  $ rellog record update --help
+  assert {
+    exit 0
+    stdout contains "--dry-run"
+  }
+  $ rellog record create --format json
+  assert {
+    exit 7
+    stderr contains "INVALID_ARGUMENT"
+    stdout empty
+  }
+  $ rellog record export ../bad --format json
+  assert {
+    exit 7
+    stderr contains "usage"
+  }
+  $ rellog record list --invalid --format json
+  assert {
+    exit 7
+    stderr contains "INVALID_ARGUMENT"
+  }
+  $ rellog record list --format yaml
+  assert {
+    exit 7
+    stderr contains "INVALID_ARGUMENT"
+  }
+  $ rellog record list extra
+  assert {
+    exit 7
+    stderr contains "INVALID_ARGUMENT"
+  }
+  $ rellog record unknown --format json
+  assert {
+    exit 7
+    stderr contains "INVALID_ARGUMENT"
+    not {
+      dir <".rellog"> exists
+    }
+  }
+}
+
+case "unresolved withdrawal stays visible" {
+  $ echo '{"schemaVersion":1,"id":"undo","revision":1,"intent":"revert","outcome":"removed","relations":{"first":"withdraws"},"releases":{"v":"included"}}' > change
+  assert {
+    exit 0
+  }
+  $ rellog record validate change
+  assert {
+    exit 0
+  }
+  $ rellog record update change --format json
+  assert {
+    exit 5
+    stderr contains "RECORD_MISSING"
+  }
+  $ rellog record create change
+  assert {
+    exit 0
+  }
+  $ rellog record validate --format json
+  assert {
+    exit 3
+    stderr contains "UNRESOLVED_RELATION"
+  }
+  $ rellog record export v --format json
+  assert {
+    exit 0
+    stdout contains "\"unresolved\":[\"first\"]"
+    stdout contains "withdraws"
+  }
+  $ rellog record list
+  assert {
+    exit 0
+    stdout contains "unresolved first"
+  }
+  $ sed s/removed/changed/ change | rellog record create - --format json
+  assert {
+    exit 5
+    stderr contains "RECORD_EXISTS"
+    file <".rellog/records/undo.json"> contains "removed"
+  }
+}
+
+case "fail closed on corrupt or misnamed storage" {
+  $ rellog record create missing --format json
+  assert {
+    exit 2
+    stderr contains "STORAGE_ERROR"
+  }
+  $ mkdir -p .rellog/records && echo '{}' > .rellog/records/a.json
+  assert {
+    exit 0
+  }
+  $ rellog record list --format json
+  assert {
+    exit 3
+    stdout empty
+    stderr contains "schemaVersion"
+  }
+  $ echo '{"schemaVersion":1,"id":"b","revision":1,"intent":"x","outcome":"y"}' > .rellog/records/a.json
+  assert {
+    exit 0
+  }
+  $ rellog record validate --format json
+  assert {
+    exit 3
+    stderr contains "INVALID_RECORD"
+  }
+  $ touch .rellog/records/b.json.tmp && rellog record create .rellog/records/a.json --format json
+  assert {
+    exit 5
+    stderr contains "WRITE_BUSY"
+    not {
+      file <".rellog/records/b.json"> exists
+    }
+  }
+}
+
+case "refuse redirected records directory" {
+  $ mkdir .rellog && ln -s .. .rellog/records
+  assert {
+    exit 0
+  }
+  $ rellog record list --format json
+  assert {
+    exit 2
+    stderr contains "STORAGE_ERROR"
+  }
+  $ echo '{"schemaVersion":1,"id":"b","revision":1,"intent":"x","outcome":"y"}' | rellog record create -
+  assert {
+    exit 2
+    not {
+      file <"b.json"> exists
+    }
+  }
+}
+
+case "withdrawal needs an explicit decision for the original" {
+  $ echo '{"schemaVersion":1,"id":"old","revision":1,"intent":"try","outcome":"added","releases":{"v":"included","other":"included"}}' > old
+  assert {
+    exit 0
+  }
+  $ rellog record create old
+  assert {
+    exit 0
+  }
+  $ echo '{"schemaVersion":1,"id":"undo","revision":1,"intent":"undo","outcome":"removed","relations":{"old":"withdraws"},"releases":{"v":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ rellog record validate --format json
+  assert {
+    exit 3
+    stderr contains "RELEASE_CONFLICT"
+  }
+  $ rellog record export v --format json
+  assert {
+    exit 0
+    stdout contains "\"conflicts\":[\"old\"]"
+  }
+  $ rellog record export other --format json
+  assert {
+    exit 0
+    stdout contains "\"conflicts\":[]"
+  }
+  $ sed 's/"v":"included"/"v":"excluded"/;s/"revision":1/"revision":2/' old | rellog record update -
+  assert {
+    exit 0
+  }
+  $ rellog record validate
+  assert {
+    exit 0
+    stdout contains "validated 2"
+  }
+  $ rellog record export v --format json
+  assert {
+    exit 0
+    stdout contains "\"conflicts\":[]"
+    stdout contains "excluded"
+    stdout contains "withdraws"
+  }
+}
