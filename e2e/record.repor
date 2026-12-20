@@ -269,3 +269,80 @@ case "withdrawal needs an explicit decision for the original" {
     stdout contains "withdraws"
   }
 }
+
+case "look up an exact source before and after revision" {
+  $ echo '{"schemaVersion":1,"id":"first","revision":1,"intent":"test","outcome":"original","sources":["issue:50","pr:61"],"releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo '{"schemaVersion":1,"id":"second","revision":1,"intent":"test","outcome":"follow-up","sources":["pr:610","issue:50"],"relations":{"first":"extends"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ rellog record list --source issue:50
+  assert {
+    exit 0
+    stdout contains "first 1 original"
+    stdout contains "second 1 follow-up"
+  }
+  $ rellog record list --source pr:610 --format json
+  assert {
+    exit 0
+    stderr empty
+    stdout contains "\"fileChanges\":[]"
+    stdout contains "\"unresolved\":[]"
+    stdout contains "follow-up"
+    not {
+      stdout contains "original"
+    }
+  }
+  $ echo '{"schemaVersion":1,"id":"first","revision":2,"intent":"test","outcome":"revised","sources":["commit:abc","pr:https://example.org/project/pull/61"],"releases":{"v2":"included"}}' | rellog record update -
+  assert {
+    exit 0
+  }
+  $ rellog record list --source pr:61 --format json
+  assert {
+    exit 0
+    stdout contains "\"state\":\"unrecorded\""
+    stdout contains "\"records\":[]"
+  }
+  $ rellog record list --source commit:abc
+  assert {
+    exit 0
+    stdout contains "first 2 revised"
+  }
+  $ rellog record list --source pr:https://example.org/project/pull/61 --format json
+  assert {
+    exit 0
+    stdout contains "revised"
+  }
+  $ rellog record export v2 --format json
+  assert {
+    exit 0
+    stdout contains "commit:abc"
+    stdout contains "pr:https://example.org/project/pull/61"
+  }
+}
+
+case "source lookup requires one nonblank reference" {
+  $ rellog record list --help
+  assert {
+    exit 0
+    stdout contains "--source REF"
+  }
+  $ rellog record list --source ' ' --format json
+  assert {
+    exit 7
+    stdout empty
+    stderr contains "INVALID_ARGUMENT"
+  }
+  $ rellog record list --source issue:1 --source issue:2 --format json
+  assert {
+    exit 7
+    stdout empty
+    stderr contains "INVALID_ARGUMENT"
+    not {
+      dir <".rellog"> exists
+    }
+  }
+}

@@ -61,7 +61,7 @@ type report struct {
 	Error         *diagnostic `json:"error,omitempty"`
 }
 
-func (p *report) run(op string, args []string) *diagnostic {
+func (p *report) run(op string, args []string, source string) *diagnostic {
 	if op == "create" || op == "update" || (op == "validate" && len(args) > 0) {
 		if len(args) != 1 {
 			return usage()
@@ -99,7 +99,7 @@ func (p *report) run(op string, args []string) *diagnostic {
 	if e != nil {
 		return e
 	}
-	s := selectRecords(records, release)
+	s := selectRecords(records, release, source)
 	if op == "validate" {
 		if len(s.Unresolved) > 0 {
 			return &diagnostic{"UNRESOLVED_RELATION", "input", "Missing relation target.", true, "Add the target or correct the relation.", nil, recordPath(s.Unresolved[0]), "relations"}
@@ -158,6 +158,7 @@ func (p *report) render(format string) int {
 
 func execute(args []string) int {
 	var format string
+	var sources []string
 	p := report{SchemaVersion: "1", Command: "record"}
 	root := &cobra.Command{Use: "rellog", Short: "Manage release change records", Version: version, SilenceUsage: true, SilenceErrors: true}
 	root.SetArgs(args)
@@ -175,7 +176,7 @@ func execute(args []string) int {
 		{"create FILE", "Store a JSON record at revision 1. Use - for stdin. Identical retries are safe."},
 		{"update FILE", "Replace a record by ID with the next revision. Use - for stdin. Identical retries are safe."},
 		{"validate [FILE]", "Validate all records and relation targets, or one JSON document (- for stdin) without resolving targets."},
-		{"list", "List all stored records in ID order."},
+		{"list", "List stored records in ID order, optionally filtered by source."},
 		{"export RELEASE-ID", "Select all explicit decisions for this release, including pending and excluded records."},
 	} {
 		cmd := &cobra.Command{Use: spec.use, Short: spec.help, Run: func(cmd *cobra.Command, args []string) {
@@ -184,8 +185,21 @@ func execute(args []string) int {
 				p.Error = usage()
 				return
 			}
-			p.Error = p.run(cmd.Name(), args)
+			var source string
+			if len(sources) > 0 {
+				if len(sources) != 1 || strings.TrimSpace(sources[0]) == "" {
+					p.Error = usage()
+					p.Error.Field = "--source"
+					p.Error.Recovery = "Supply one nonblank source reference, for example --source pr:61."
+					return
+				}
+				source = sources[0]
+			}
+			p.Error = p.run(cmd.Name(), args, source)
 		}}
+		if cmd.Name() == "list" {
+			cmd.Flags().StringArrayVar(&sources, "source", nil, "Match one exact source `REF` (e.g. issue:50, pr:61, commit:abc)")
+		}
 		if cmd.Name() == "create" || cmd.Name() == "update" {
 			cmd.Flags().BoolVar(&p.DryRun, "dry-run", false, "Report planned changes without writing")
 		}

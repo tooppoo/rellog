@@ -60,7 +60,7 @@ func TestRevisionSequences(t *testing.T) {
 			op = "create"
 		}
 		var p report
-		e := p.run(op, []string{"input"})
+		e := p.run(op, []string{"input"}, "")
 		changed := !retry && next == revision+1
 		if (e == nil) != (changed || retry) || (len(p.FileChanges) > 0) != changed {
 			t.Fatalf("step %d revision %d -> %d: %+v", i, revision, next, e)
@@ -95,12 +95,12 @@ func TestSelection(t *testing.T) {
 		if err := os.WriteFile("input", []byte(doc), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if e := new(report).run("create", []string{"input"}); e != nil {
+		if e := new(report).run("create", []string{"input"}, ""); e != nil {
 			t.Fatal(e)
 		}
 	}
 	var p report
-	if e := p.run("export", []string{"v"}); e != nil {
+	if e := p.run("export", []string{"v"}, ""); e != nil {
 		t.Fatal(e)
 	}
 	s := p.Result.(selection)
@@ -110,5 +110,48 @@ func TestSelection(t *testing.T) {
 	a, b := s.Records[0], s.Records[1]
 	if a.ID != "a" || a.Releases["v"] != "excluded" || b.ID != "b" || b.Relations["a"] != "supersedes" || b.Evidence[0] != "run:7" || b.Sources[0] != "issue:50" {
 		t.Fatal(s)
+	}
+}
+
+// Every source query returns exactly its associated IDs in ascending order,
+// regardless of insertion order, shared evidence or similarly named sources.
+func TestSourceLookup(t *testing.T) {
+	t.Chdir(t.TempDir())
+	refs := []string{"issue:5", "issue:50", "pr:5", "commit:abc", "commit:ABC", "pr:https://example.org/p/5", "ticket-7"}
+	rng := rand.New(rand.NewPCG(50, 2))
+	want := make(map[string][]recordID)
+	for i := 63; i >= 0; i-- {
+		id := recordID(fmt.Sprintf("item-%02d", i))
+		var sources []string
+		for _, ref := range refs {
+			if rng.IntN(3) == 0 {
+				sources = append(sources, ref)
+				want[ref] = append(want[ref], id)
+			}
+		}
+		data, err := json.Marshal(map[string]any{"schemaVersion": 1, "revision": 1, "id": id, "intent": "test", "outcome": "done", "sources": sources, "evidence": refs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("input", data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if e := new(report).run("create", []string{"input"}, ""); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, ref := range append(refs, "issue:", "abc", "missing") {
+		var p report
+		if e := p.run("list", nil, ref); e != nil {
+			t.Fatal(e)
+		}
+		var got []recordID
+		for _, r := range p.Result.(selection).Records {
+			got = append(got, r.ID)
+		}
+		slices.Sort(want[ref])
+		if !slices.Equal(got, want[ref]) {
+			t.Errorf("%q: got %v, want %v", ref, got, want[ref])
+		}
 	}
 }
