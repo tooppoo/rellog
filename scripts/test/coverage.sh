@@ -16,7 +16,15 @@ rm -f coverage.out.tmp coverage.out coverage.func.tmp
 # threshold 判定を後続で実行する。
 # ------------------------------------------------------------
 test_status=0
+mkdir -p tmp
+work=$(mktemp -d "$PWD/tmp/coverage.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
 go test -covermode=atomic -coverpkg=./... -coverprofile=coverage.out.tmp ./... || test_status=$?
+go build -cover -covermode=atomic -o "$work/rellog" ./cmd/rellog
+mkdir "$work/data"
+(cd tmp && PATH="$work:$PATH" GOCOVERDIR="$work/data" reportage ../e2e/*.repor) || test_status=$?
+go tool covdata textfmt -i="$work/data" -o="$work/e2e.out"
+tail -n +2 "$work/e2e.out" >> coverage.out.tmp
 
 # ------------------------------------------------------------
 # 3. coverage profile を整形する

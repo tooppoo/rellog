@@ -1,53 +1,212 @@
 package rellog
 
 import (
-	"errors"
+	"encoding/json/v2"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
 
-// resolve the version from ldflags
 var version = "0.0.1"
 
-func Main() {
-	var showVersion bool
-
-	root := &cobra.Command{
-		Use:           "rellog",
-		Short:         "Release log management tool",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if showVersion {
-				fmt.Printf("rellog v%s\n", version)
-				return nil
-			}
-			return cmd.Help()
-		},
-	}
-	root.Flags().BoolVarP(&showVersion, "version", "v", false, "Print version")
-
-	root.AddCommand(
-		cmdInit(),
-		cmdAdd(),
-		cmdAddEmpty(),
-		cmdCheck(),
-		cmdStatus(),
-		cmdPrepare(),
-		cmdReady(),
-		cmdAmend(),
-	)
-
-	if err := root.Execute(); err != nil {
-		if ee, ok := errors.AsType[*exitError](err); ok {
-			if ee.Msg != "" {
-				fmt.Fprintf(os.Stderr, "Error: %s\n", ee.Msg)
-			}
-			os.Exit(ee.Code)
-		}
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+type diagnostic struct {
+	Code        string   `json:"code"`
+	Category    string   `json:"category"`
+	Message     string   `json:"message"`
+	Recoverable bool     `json:"recoverable"`
+	Recovery    string   `json:"recovery"`
+	Causes      []string `json:"causes"`
+	Path        string   `json:"path,omitempty"`
+	Field       string   `json:"field,omitempty"`
 }
+
+func invalid(path, field string) *diagnostic {
+	return &diagnostic{"INVALID_RECORD", "input", "Invalid change record.", true, "Check the indicated field against the v1 schema.", nil, path, field}
+}
+func ioFailure(path string) *diagnostic {
+	return &diagnostic{"STORAGE_ERROR", "filesystem", "Cannot access file or directory.", true, "Check the path, file type and permissions.", nil, path, ""}
+}
+func conflict(path, code, recovery string) *diagnostic {
+	return &diagnostic{code, "conflict", "Record write conflict.", true, recovery, nil, path, "revision"}
+}
+func usage() *diagnostic {
+	return &diagnostic{"INVALID_ARGUMENT", "usage", "Invalid arguments.", true, "Run rellog record --help and check arguments and options.", nil, "", ""}
+}
+
+type change struct {
+	Action string `json:"action"`
+	Path   string `json:"path"`
+	State  string `json:"state"`
+}
+type recordResult struct {
+	ID       recordID `json:"id"`
+	Revision uint64   `json:"revision"`
+}
+type validationResult struct {
+	Validated int `json:"validated"`
+}
+
+type report struct {
+	SchemaVersion string      `json:"schemaVersion"`
+	Command       string      `json:"command"`
+	Status        string      `json:"status"`
+	ExitCode      int         `json:"exitCode"`
+	DryRun        bool        `json:"dryRun"`
+	Result        any         `json:"result,omitempty"`
+	FileChanges   []change    `json:"fileChanges"`
+	Warnings      []string    `json:"warnings"`
+	Logs          []string    `json:"logs"`
+	Error         *diagnostic `json:"error,omitempty"`
+}
+
+func (p *report) run(op string, args []string) *diagnostic {
+	if op == "create" || op == "update" || (op == "validate" && len(args) > 0) {
+		if len(args) != 1 {
+			return usage()
+		}
+		r, problem := readRecord(args[0])
+		if problem != nil {
+			return problem
+		}
+		if op != "validate" {
+			action, e := save(r, op == "create", p.DryRun)
+			if e != nil {
+				return e
+			}
+			if action != "" {
+				state := "completed"
+				if p.DryRun {
+					state = "planned"
+				}
+				p.FileChanges = []change{{action, recordPath(r.ID), state}}
+			}
+		}
+		p.Result = recordResult{r.ID, r.Revision}
+		return nil
+	}
+	var release releaseID
+	if op == "export" {
+		if len(args) != 1 || !validRelease(releaseID(args[0])) {
+			return usage()
+		}
+		release = releaseID(args[0])
+	} else if len(args) != 0 {
+		return usage()
+	}
+	records, e := loadRecords()
+	if e != nil {
+		return e
+	}
+	s := selectRecords(records, release)
+	if op == "validate" {
+		if len(s.Unresolved) > 0 {
+			return &diagnostic{"UNRESOLVED_RELATION", "input", "Missing relation target.", true, "Add the target or correct the relation.", nil, recordPath(s.Unresolved[0]), "relations"}
+		}
+		if len(s.Conflicts) > 0 {
+			return &diagnostic{"RELEASE_CONFLICT", "input", "An included record was withdrawn or superseded in the same release.", true, "Review the relation and explicitly exclude the obsolete record for that release.", nil, recordPath(s.Conflicts[0]), "releases"}
+		}
+		p.Result = validationResult{len(records)}
+	} else {
+		p.Result = s
+	}
+	return nil
+}
+
+func (p *report) render(format string) int {
+	out := os.Stdout
+	p.Status = "success"
+	if e := p.Error; e != nil {
+		out = os.Stderr
+		p.Status = "error"
+		p.ExitCode = map[string]int{"usage": 7, "input": 3, "filesystem": 2, "conflict": 5}[e.Category]
+	}
+	if format == "json" {
+		b, _ := json.Marshal(p, json.Deterministic(true))
+		_, _ = fmt.Fprintln(out, string(b))
+	} else if e := p.Error; e != nil {
+		_, _ = fmt.Fprintln(out, e.Code, e.Path, e.Field, e.Message, e.Recovery)
+	} else {
+		for _, c := range p.FileChanges {
+			_, _ = fmt.Fprintln(out, c.State, c.Action, c.Path)
+		}
+		switch s := p.Result.(type) {
+		case selection:
+			_, _ = fmt.Fprintln(out, strings.TrimSpace(s.State+" "+string(s.Release)))
+			for _, r := range s.Records {
+				if s.Release == "" {
+					_, _ = fmt.Fprintln(out, r.ID, r.Revision, r.Outcome)
+				} else {
+					_, _ = fmt.Fprintln(out, r.ID, r.Revision, r.Releases[s.Release], r.Outcome)
+				}
+			}
+			for _, id := range s.Conflicts {
+				_, _ = fmt.Fprintln(out, "conflict", id)
+			}
+			for _, id := range s.Unresolved {
+				_, _ = fmt.Fprintln(out, "unresolved", id)
+			}
+		case validationResult:
+			_, _ = fmt.Fprintln(out, "validated", s.Validated)
+		case recordResult:
+			_, _ = fmt.Fprintln(out, s.ID, "revision", s.Revision)
+		}
+	}
+	return p.ExitCode
+}
+
+func execute(args []string) int {
+	var format string
+	p := report{SchemaVersion: "1", Command: "record"}
+	root := &cobra.Command{Use: "rellog", Short: "Manage release change records", Version: version, SilenceUsage: true, SilenceErrors: true}
+	root.SetArgs(args)
+	root.CompletionOptions.DisableDefaultCmd = true
+	group := &cobra.Command{Use: "record", Short: "Capture intent, outcomes and references in .rellog/records", RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 0 {
+			return cmd.Help()
+		}
+		p.Error = usage()
+		return nil
+	}}
+	root.AddCommand(group)
+	group.PersistentFlags().StringVar(&format, "format", "text", "Output format (text or json)")
+	for _, spec := range []struct{ use, help string }{
+		{"create FILE", "Store a JSON record at revision 1. Use - for stdin. Identical retries are safe."},
+		{"update FILE", "Replace a record by ID with the next revision. Use - for stdin. Identical retries are safe."},
+		{"validate [FILE]", "Validate all records and relation targets, or one JSON document (- for stdin) without resolving targets."},
+		{"list", "List all stored records in ID order."},
+		{"export RELEASE-ID", "Select all explicit decisions for this release, including pending and excluded records."},
+	} {
+		cmd := &cobra.Command{Use: spec.use, Short: spec.help, Run: func(cmd *cobra.Command, args []string) {
+			p.Command = "record." + cmd.Name()
+			if format != "text" && format != "json" {
+				p.Error = usage()
+				return
+			}
+			p.Error = p.run(cmd.Name(), args)
+		}}
+		if cmd.Name() == "create" || cmd.Name() == "update" {
+			cmd.Flags().BoolVar(&p.DryRun, "dry-run", false, "Report planned changes without writing")
+		}
+		group.AddCommand(cmd)
+	}
+	cmd, err := root.ExecuteC()
+	if err != nil {
+		p.Error = usage()
+		if cmd != nil && cmd.Parent() == group {
+			p.Command = "record." + cmd.Name()
+		}
+		for i, arg := range args {
+			if arg == "--format=json" || (arg == "--format" && i+1 < len(args) && args[i+1] == "json") {
+				format = "json"
+			}
+		}
+	}
+	if p.Error == nil && p.Result == nil {
+		return 0
+	}
+	return p.render(format)
+}
+
+func Main() { os.Exit(execute(os.Args[1:])) }
