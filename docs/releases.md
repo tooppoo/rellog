@@ -1,0 +1,51 @@
+# Release preparation and amendments
+
+## Commands
+
+Run from the project root with an explicit release ID such as `cli/v2`.
+
+```sh
+rellog record export cli/v2 --format json
+rellog prepare cli/v2 --notes notes.md
+rellog prepare cli/v2 --notes notes.md --run
+rellog amend cli/v2 --notes revised.md
+rellog amend cli/v2 --notes revised.md --run
+```
+
+Write the Markdown body from the reviewed outcomes. The CLI adds the release heading and body delimiters. Use `--notes -` to read UTF-8 Markdown from stdin. Input can contain Markdown headings and code examples. Leave out generated release headings and reserved comments beginning with `<!-- rellog:`. CRLF input is normalized to LF. An entirely excluded release accepts an omitted or blank body and generates just the release heading. At least one included record requires a nonblank body.
+
+Preview is the default. `--dry-run` is an explicit preview, and `--run` enables writes. Supply at most one of these modes. Both operations accept `--format json` and use the same validation and planning. The JSON success result provides the proposed note, manifest, IDs without evidence, and IDs with unverified evidence references. All evidence references remain unverified. Review the note and selected records immediately before writing. Execution resolves the current store again. Each run is independent of prior previews.
+
+The ID becomes a path and a heading. Use slash-separated segments without leading or trailing whitespace, trailing dots, control characters, or path punctuation disallowed by the CLI (`\ : * ? " < > |`). Absolute paths, empty segments, dot segments and paths rejected by the host filesystem are invalid. Use unique IDs on case-insensitive filesystems.
+
+## Requirements and files
+
+The requested scope must contain at least one explicit record decision. Every scoped record must be included or excluded, relation targets must exist, and an included withdrawal or replacement cannot coexist with its included target. Missing evidence is reported. Release records survive every operation.
+
+For ID `cli/v2`, preparation writes these files:
+
+- `.rellog/release-notes/cli/v2.md` with the generated release heading and the body surrounded by `<!-- rellog:body:start -->` and `<!-- rellog:body:end -->`.
+- `CHANGELOG.md` with the same section at the top, below an existing initial H1 heading if present.
+- `.rellog/releases/cli/v2.json` with the [release manifest](../schema/release.schema.json).
+
+Commit these files and retain the corresponding record revisions in version control. The manifest contains the release ID, ID-sorted records with their explicit decisions, and lowercase hex SHA-256 digests. The note digest covers the exact stored UTF-8 bytes including heading, delimiters and final LF. Each record digest covers the deterministic v1 record JSON written with two-space indentation and final LF, setting revision to zero and retaining only the selected release decision. All other fields are included. Changing only another release association or increasing the revision counter therefore leaves the digest stable. A change to purpose, outcome, references, relations or the selected decision changes the digest.
+
+Preparation refuses any existing note, manifest or matching CHANGELOG heading. Amendment requires all three managed artifacts and matching prior note content and section. It replaces the body and corresponding manifest from the current record selection. The other sections are preserved. Identical amendments report zero file changes. Malformed legacy body delimiters, duplicate target headings, invalid manifests, and changes to the stored note or its CHANGELOG section require recovery from version control before amendment. Earlier release notes without manifests remain available for historical use.
+
+A manifest records what was selected at write time. It provides data for subsequent readiness checks. Human review determines whether the Markdown accurately reflects those records and whether the release has been approved. The presence of a manifest cannot establish that review or external evidence validity.
+
+## Write safety
+
+Cooperating record and release writers share the exclusive directory `.rellog/write.lock`. Remove an abandoned lock only after confirming the writer has stopped. Previews and record queries are read-only and may observe an active writer's intermediate state. Review and execute in a quiescent project.
+
+Artifact writes use temporary siblings and rename. On a write error, previously completed artifact changes are rolled back in reverse order. Failure diagnostics include rolled-back changes or changes that could not be restored. Created parent directories may remain. A process crash or filesystem failure may leave partial results. Check the note, manifest and CHANGELOG against version control before retrying. Direct filesystem edits and Git operations bypass the lock.
+
+Exit statuses extend the [record CLI contract](records.md#operations).
+
+| Exit | Additional diagnostic codes |
+| --- | --- |
+| 2 | ROLLBACK_FAILED |
+| 3 | INVALID_NOTES |
+| 5 | UNRECORDED, PENDING, RELEASE_EXISTS, RELEASE_MISSING, RELEASE_DRIFT |
+
+The release workflow continues using its legacy readiness check until the new `ready` command is implemented.

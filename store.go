@@ -15,7 +15,7 @@ const directory = ".rellog/records"
 
 func recordPath(id recordID) string { return filepath.Join(directory, string(id)+".json") }
 
-func readRecord(path string) (record, *diagnostic) {
+func readInput(path string) ([]byte, *diagnostic) {
 	var data []byte
 	var err error
 	if path == "-" {
@@ -23,12 +23,20 @@ func readRecord(path string) (record, *diagnostic) {
 	} else {
 		info, statErr := os.Lstat(path)
 		if statErr != nil || !info.Mode().IsRegular() {
-			return record{}, ioFailure(path)
+			return nil, ioFailure(path)
 		}
 		data, err = os.ReadFile(path)
 	}
 	if err != nil {
-		return record{}, ioFailure(path)
+		return nil, ioFailure(path)
+	}
+	return data, nil
+}
+
+func readRecord(path string) (record, *diagnostic) {
+	data, e := readInput(path)
+	if e != nil {
+		return record{}, e
 	}
 	r, field := parseRecord(data)
 	if field != "" {
@@ -126,6 +134,11 @@ func save(r record, create, dry bool) (string, *diagnostic) {
 	if os.MkdirAll(directory, 0755) != nil {
 		return "", ioFailure(directory)
 	}
+	unlock, problem := lockStore()
+	if problem != nil {
+		return "", problem
+	}
+	defer unlock()
 	path := recordPath(r.ID)
 	stage := path + ".tmp"
 	f, err := os.OpenFile(stage, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

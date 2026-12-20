@@ -37,6 +37,18 @@ Use `issue:42`, `pr:61` or `commit:<ID>` in `sources` to connect related work. A
 
 Review and commit `.rellog/records/offline-preview.json` alongside the change. To revise it, edit a separate copy, increment `revision` and run `bin/rellog record update FILE`. See the [record and CLI contract](docs/records.md) and [JSON Schema](schema/record.schema.json).
 
+## Prepare a release
+
+Write the user-facing Markdown body from the included outcomes. Review the decisions, the evidence references and the draft, then use the explicit release ID.
+
+```sh
+printf 'Preview release notes offline.\n' > notes.md
+bin/rellog prepare cli/v2 --notes notes.md
+bin/rellog prepare cli/v2 --notes notes.md --run
+```
+
+The first command taking a release ID previews the note and planned files. The second writes the note, CHANGELOG and a manifest describing the selected records. Use `amend` with a full replacement body for revisions. See the [release contract](docs/releases.md) and `rellog prepare --help`.
+
 ## Agent skill and runnable example
 
 The [rellog skill](skills/rellog/SKILL.md) guides an agent through recording an outcome, updating a related record and drafting Markdown from a release export. Use a build that supports `record list --source`. To try it from this checkout without writing to your project's record store, run the following with a POSIX shell and `mktemp`.
@@ -79,7 +91,7 @@ Neither enozunu nor an AI runtime is required to run the example or use the CLI.
 
 ## Upgrading
 
-The new binary offers only `record` operations. It leaves historical Markdown, CHANGELOG, config and pending entries untouched. Keep [v0.1.4](https://github.com/tooppoo/rellog/releases/tag/v0.1.4) for the existing entry workflow and release gate until Phase 2. See [migration and retention](docs/records.md#migration-and-retention) before upgrading. [Installation instructions](docs/installation.md) target published builds.
+The new binary uses change records and supports preparing and amending managed release notes while retaining historical Markdown, CHANGELOG sections, config and pending entries. Keep [v0.1.4](https://github.com/tooppoo/rellog/releases/tag/v0.1.4) for the existing entry workflow and release gate until the new readiness check is available. See [migration and retention](docs/records.md#migration-and-retention) before upgrading. [Installation instructions](docs/installation.md) target published builds.
 
 ## Development
 

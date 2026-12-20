@@ -13,6 +13,9 @@ import (
 //go:embed schema/record.schema.json
 var recordSchema string
 
+//go:embed schema/release.schema.json
+var releaseSchema string
+
 var version = "0.0.1"
 
 type diagnostic struct {
@@ -105,16 +108,54 @@ func (p *report) run(op string, args []string, source string) *diagnostic {
 	}
 	s := selectRecords(records, release, source)
 	if op == "validate" {
-		if len(s.Unresolved) > 0 {
-			return &diagnostic{"UNRESOLVED_RELATION", "input", "Missing relation target.", true, "Add the target or correct the relation.", nil, recordPath(s.Unresolved[0]), "relations"}
-		}
-		if len(s.Conflicts) > 0 {
-			return &diagnostic{"RELEASE_CONFLICT", "input", "An included record was withdrawn or superseded in the same release.", true, "Review the relation and explicitly exclude the obsolete record for that release.", nil, recordPath(s.Conflicts[0]), "releases"}
+		if e := s.validateRelations(); e != nil {
+			return e
 		}
 		p.Result = validationResult{len(records)}
 	} else {
 		p.Result = s
 	}
+	return nil
+}
+
+func (p *report) release(id releaseID, notes string, amend bool) *diagnostic {
+	var data []byte
+	if notes != "" {
+		var e *diagnostic
+		data, e = readInput(notes)
+		if e != nil {
+			return e
+		}
+	}
+	if e := checkDirectory(); e != nil {
+		return e
+	}
+	if !p.DryRun {
+		if _, err := os.Lstat(".rellog"); os.IsNotExist(err) {
+			return releaseConflict("UNRECORDED", directory, "Assign records to the requested release before preparing it.")
+		}
+		unlock, e := lockStore()
+		if e != nil {
+			return e
+		}
+		defer unlock()
+	}
+	records, e := loadRecords()
+	if e != nil {
+		return e
+	}
+	result, e := newRelease(selectRecords(records, id, ""), data, notes)
+	if e != nil {
+		return e
+	}
+	files, e := result.plan(amend)
+	if e != nil {
+		return e
+	}
+	if e := p.apply(files, replaceFile); e != nil {
+		return e
+	}
+	p.Result = result
 	return nil
 }
 
@@ -129,13 +170,27 @@ func (p *report) render(format string) int {
 	if format == "json" {
 		b, _ := json.Marshal(p, json.Deterministic(true))
 		_, _ = fmt.Fprintln(out, string(b))
-	} else if e := p.Error; e != nil {
-		_, _ = fmt.Fprintln(out, e.Code, e.Path, e.Field, e.Message, e.Recovery)
 	} else {
+		if e := p.Error; e != nil {
+			_, _ = fmt.Fprintln(out, e.Code, e.Path, e.Field, e.Message, e.Recovery)
+		}
 		for _, c := range p.FileChanges {
 			_, _ = fmt.Fprintln(out, c.State, c.Action, c.Path)
 		}
 		switch s := p.Result.(type) {
+		case releaseResult:
+			if p.DryRun {
+				_, _ = fmt.Fprint(out, s.Note)
+			}
+			if len(s.WithoutEvidence) > 0 {
+				_, _ = fmt.Fprintln(out, "No evidence references:", s.WithoutEvidence)
+			}
+			if len(s.UnverifiedEvidence) > 0 {
+				_, _ = fmt.Fprintln(out, "Unverified evidence references:", s.UnverifiedEvidence)
+			}
+			if len(p.FileChanges) == 0 {
+				_, _ = fmt.Fprintln(out, "No changes")
+			}
 		case selection:
 			_, _ = fmt.Fprintln(out, strings.TrimSpace(s.State+" "+string(s.Release)))
 			for _, r := range s.Records {
@@ -182,11 +237,13 @@ func execute(args []string) int {
 		showHelp(cmd, args)
 		if cmd == group {
 			_, _ = fmt.Fprint(cmd.OutOrStdout(), "\nRecord JSON Schema\n", recordSchema)
+		} else if cmd.Name() == "prepare" || cmd.Name() == "amend" {
+			_, _ = fmt.Fprint(cmd.OutOrStdout(), "\nRelease manifest JSON Schema\n", releaseSchema)
 		} else {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "\nRun 'rellog record --help' for the JSON Schema and a dry-run example.")
 		}
 	})
-	group.PersistentFlags().StringVar(&format, "format", "text", "Output format (text or json)")
+	root.PersistentFlags().StringVar(&format, "format", "text", "Output format (text or json)")
 	for _, spec := range []struct{ use, help string }{
 		{"create FILE", "Store a JSON record at revision 1. Use - for stdin. Identical retries are safe."},
 		{"update FILE", "Replace a record by ID with the next revision. Use - for stdin. Identical retries are safe."},
@@ -220,10 +277,37 @@ func execute(args []string) int {
 		}
 		group.AddCommand(cmd)
 	}
+	for _, name := range []string{"prepare", "amend"} {
+		var notes string
+		var run, dry bool
+		summary := "Preview a new release without overwriting existing notes."
+		if name == "amend" {
+			summary = "Preview a replacement for an existing managed release."
+		}
+		cmd := &cobra.Command{Use: name + " RELEASE-ID", Short: summary,
+			Long:    summary + " Supply the full Markdown body. The release heading and body markers are generated. Omit notes for an entirely excluded release. --run writes the note, CHANGELOG.md and release manifest.",
+			Example: "  rellog " + name + " cli/v2 --notes notes.md",
+			Run: func(cmd *cobra.Command, args []string) {
+				p.Command = name
+				p.DryRun = !run
+				if len(args) != 1 || !validReleasePath(releaseID(args[0])) || run && dry || format != "text" && format != "json" || cmd.Flags().Changed("notes") && notes == "" {
+					p.Error = usage()
+					return
+				}
+				p.Error = p.release(releaseID(args[0]), notes, name == "amend")
+			}}
+		cmd.Flags().StringVar(&notes, "notes", "", "Markdown body file or - for stdin")
+		cmd.Flags().BoolVar(&run, "run", false, "Write the previewed artifacts")
+		cmd.Flags().BoolVar(&dry, "dry-run", false, "Preview without writing (default)")
+		root.AddCommand(cmd)
+	}
 	cmd, err := root.ExecuteC()
 	if err != nil {
 		p.Error = usage()
-		if cmd != nil && cmd.Parent() == group {
+		if cmd != nil && (cmd.Name() == "prepare" || cmd.Name() == "amend") {
+			p.Command = cmd.Name()
+			p.DryRun = true
+		} else if cmd != nil && cmd.Parent() == group {
 			p.Command = "record." + cmd.Name()
 		}
 		for i, arg := range args {
@@ -231,6 +315,9 @@ func execute(args []string) int {
 				format = "json"
 			}
 		}
+	}
+	if p.Error != nil && p.Error.Category == "usage" && (p.Command == "prepare" || p.Command == "amend") {
+		p.Error.Recovery = "Run rellog " + p.Command + " --help and check the release ID and flags."
 	}
 	if p.Error == nil && p.Result == nil {
 		return 0

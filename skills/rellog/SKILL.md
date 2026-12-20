@@ -50,6 +50,17 @@ For a live project, set `release_id` to the requested ID. Run `rellog record val
 - Group included outcomes by user impact. Combine related work when the result is clear. For replacements or withdrawals, explain the net change from the previous release. Avoid announcing transient features. Never infer a release decision from Git history.
 - Return a Markdown draft and separate review notes mapping each claim to record IDs and revisions. Identify open questions and absent or unverified evidence. References alone prove no result. Keep internal URLs and review details out of public prose. Leave approval, publication and changes to historical notes to the project's release process.
 
+## Prepare or amend reviewed notes
+
+When authorized to prepare a release, save the reviewed Markdown body to a separate file. Recheck the current release export and reconcile it with the review notes. Resolve every pending decision, missing relation and conflict first.
+
+```sh
+rellog prepare "$release_id" --notes notes.md --format json
+rellog prepare "$release_id" --notes notes.md --run --format json
+```
+
+Check the preview's note, record decisions and evidence status before the write. For an existing managed release use `amend` with the full revised body. Omit `--notes` for an entirely excluded release. The CLI generates the release heading and boundary markers. Keep these generated lines out of the input. The write preserves the records and produces a note, manifest and CHANGELOG section. Report any rollback failures and review the resulting files. The project's approval policy determines when to perform the write.
+
 ## Try an isolated example
 
 From this skill directory, run `sh scripts/example.sh` with `rellog` on PATH. It prints a synthetic export for `cli/v2`. One possible draft follows.
