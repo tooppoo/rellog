@@ -29,9 +29,11 @@ bin/rellog record create - <<'JSON'
 }
 JSON
 bin/rellog record validate
-bin/rellog record list
+bin/rellog record list --source issue:42
 bin/rellog record export cli/v2 --format json
 ```
+
+Use `issue:42`, `pr:61` or `commit:<ID>` in `sources` to connect related work. A lookup returns every record with that exact reference.
 
 Review and commit `.rellog/records/offline-preview.json` alongside the change. To revise it, edit a separate copy, increment `revision` and run `bin/rellog record update FILE`. See the [record and CLI contract](docs/records.md) and [JSON Schema](schema/record.schema.json).
 

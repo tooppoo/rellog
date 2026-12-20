@@ -103,12 +103,15 @@ type selection struct {
 	Conflicts  []recordID `json:"conflicts"`
 }
 
-func selectRecords(records map[recordID]record, release releaseID) selection {
+func selectRecords(records map[recordID]record, release releaseID, source string) selection {
 	s := selection{Release: release, State: "unrecorded"}
 	missing := map[recordID]bool{}
 	conflicts := map[recordID]bool{}
 	for _, id := range slices.Sorted(maps.Keys(records)) {
 		r := records[id]
+		if source != "" && !slices.Contains(r.Sources, source) {
+			continue
+		}
 		if release != "" && r.Releases[release] == "" {
 			continue
 		}

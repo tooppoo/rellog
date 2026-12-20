@@ -17,6 +17,22 @@ One UTF-8 JSON object per `.rellog/records/<id>.json`, relative to the working d
 
 Intent and outcome are claims. Absent or empty evidence means none supplied. Every supplied reference is **unverified**. No external lookup, test execution, approval or proof of success is implied. A record may span PRs, or describe work without a PR. Avoid embedding the SHA of a commit that contains the record itself. Use safe reference IDs and store confidential details elsewhere. List and export return full records, including references and decisions for other releases. Never supply secrets, signed URLs, private data or unreleased vulnerability details.
 
+## Source references
+
+Register one or more sources in the JSON passed to `record create` or `record update`. Use lowercase prefixes and project-local identifiers. For another project, use a stable full URL after the prefix to avoid collisions.
+
+```json
+{"sources": ["issue:50", "pr:61", "commit:abc123", "pr:https://example.org/team/project/pull/3"]}
+```
+
+These are conventions. The store also accepts other nonblank, distinct strings. Use the same spelling consistently. The CLI treats each reference as a whole string, without normalizing case, expanding commit IDs, opening URLs or contacting a hosting service.
+
+```sh
+rellog record list --source pr:61 --format json
+```
+
+Supply the flag once with a nonblank value or omit it to list everything. The query returns all exact matches in ID order across releases, including unassigned records. Only `sources` is searched. Relation targets are checked against the whole store, even when outside the results. Zero matches succeed with `state` set to `unrecorded` and an empty `records` array. A replacement update removes any previous associations omitted from the new document.
+
 ## Lifecycle and selection
 
 A record can start unassigned. Add an exact, case-sensitive release key to bring it into scope. Slash-separated IDs such as `cli/v2` are opaque. Empty, whitespace-only, dot and dot-dot segments and CR, LF or NUL are invalid. No date range, tag ordering or VCS history is implied.

@@ -10,7 +10,11 @@
     "revision": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
     "intent": {"$ref": "#/$defs/text"},
     "outcome": {"$ref": "#/$defs/text"},
-    "sources": {"$ref": "#/$defs/refs"},
+    "sources": {
+      "$ref": "#/$defs/refs",
+      "description": "Exact source references searchable with record list --source.",
+      "examples": [["issue:50", "pr:61", "commit:abc123", "pr:https://example.org/team/project/pull/3"]]
+    },
     "evidence": {"$ref": "#/$defs/refs"},
     "relations": {
       "type": "object",
