@@ -37,6 +37,40 @@ Use `issue:42`, `pr:61` or `commit:<ID>` in `sources` to connect related work. A
 
 Review and commit `.rellog/records/offline-preview.json` alongside the change. To revise it, edit a separate copy, increment `revision` and run `bin/rellog record update FILE`. See the [record and CLI contract](docs/records.md) and [JSON Schema](schema/record.schema.json).
 
+## Agent skill and runnable example
+
+The [rellog skill](skills/rellog/SKILL.md) guides an agent through recording an outcome, updating a related record and drafting Markdown from a release export. Use a build that supports `record list --source`. To try it from this checkout without writing to your project's record store, run the following with a POSIX shell and `mktemp`.
+
+```sh
+go build -o bin/rellog ./cmd/rellog
+PATH="$PWD/bin:$PATH" sh skills/rellog/scripts/example.sh
+```
+
+The example prints progress on stderr and a single JSON export on stdout. Ask the agent to draft notes for `cli/v2` from that export and list open decisions separately. Compare the result with the sample draft in the skill.
+
+For manual installation, copy the entire `skills/rellog` directory to `.agents/skills/rellog` or `.claude/skills/rellog` in the consuming project. Put the CLI on PATH. Alternatively, with a sibling checkout named `rellog`, use this enozunu manifest and run `enozunu summon` in the consuming project. Merge the entries into an existing manifest if needed.
+
+```kdl
+enozunu config-version=1 {
+  provider {
+    skills {
+      skill "rellog" {
+        local {
+          path "../rellog/skills/rellog"
+        }
+      }
+    }
+  }
+  consumer {
+    codex {
+      use-skills "rellog"
+    }
+  }
+}
+```
+
+Neither enozunu nor an AI runtime is required to run the example or use the CLI.
+
 ## What belongs here
 
 - Capture intent, outcome, source references, evidence references and explicit relationships. Keep the meaning that would be hard to reconstruct from a diff. Leave conversation logs, intermediate reasoning and evidence payloads at their sources.

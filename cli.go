@@ -1,6 +1,7 @@
 package rellog
 
 import (
+	_ "embed"
 	"encoding/json/v2"
 	"fmt"
 	"os"
@@ -8,6 +9,9 @@ import (
 
 	"github.com/spf13/cobra"
 )
+
+//go:embed schema/record.schema.json
+var recordSchema string
 
 var version = "0.0.1"
 
@@ -171,6 +175,17 @@ func execute(args []string) int {
 		return nil
 	}}
 	root.AddCommand(group)
+	group.Example = `  echo '{"schemaVersion":1,"id":"preview","revision":1,"intent":"Review offline","outcome":"Preview works offline"}' | rellog record create - --dry-run`
+	root.Example = group.Example
+	showHelp := root.HelpFunc()
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		showHelp(cmd, args)
+		if cmd == group {
+			_, _ = fmt.Fprint(cmd.OutOrStdout(), "\nRecord JSON Schema\n", recordSchema)
+		} else {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "\nRun 'rellog record --help' for the JSON Schema and a dry-run example.")
+		}
+	})
 	group.PersistentFlags().StringVar(&format, "format", "text", "Output format (text or json)")
 	for _, spec := range []struct{ use, help string }{
 		{"create FILE", "Store a JSON record at revision 1. Use - for stdin. Identical retries are safe."},

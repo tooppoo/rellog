@@ -80,7 +80,16 @@ case "help and usage are read only" {
   $ rellog --help
   assert {
     exit 0
-    stdout contains "record"
+    stdout contains "rellog record --help"
+    stdout contains "rellog record create - --dry-run"
+  }
+  $ rellog record --help
+  assert {
+    exit 0
+    stderr empty
+    stdout contains "rellog record create - --dry-run"
+    stdout contains "https://json-schema.org/draft/2020-12/schema"
+    stdout contains "\"required\""
   }
   $ rellog record
   assert {
@@ -91,6 +100,7 @@ case "help and usage are read only" {
   assert {
     exit 0
     stdout contains "--dry-run"
+    stdout contains "rellog record --help"
   }
   $ rellog record create --format json
   assert {
