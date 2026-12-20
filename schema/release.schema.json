@@ -22,7 +22,7 @@
         }
       }
     },
-    "noteSHA256": {"$ref": "#/$defs/digest"}
+    "noteSHA256": {"$ref": "#/$defs/digest", "description": "SHA-256 of release note bytes after CRLF-to-LF normalization."}
   },
   "$defs": {
     "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}

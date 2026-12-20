@@ -93,7 +93,7 @@ func newRelease(s selection, notes []byte, source string) (releaseResult, *diagn
 		r.Releases = map[releaseID]decision{s.Release: d}
 		result.Manifest.Records = append(result.Manifest.Records, releaseEntry{r.ID, d, digest(encodeRecord(r))})
 	}
-	body := strings.Trim(strings.ReplaceAll(string(notes), "\r\n", "\n"), "\n")
+	body := strings.Trim(normalizeLF(strings.TrimPrefix(string(notes), "\ufeff")), "\n")
 	if !utf8.Valid(notes) || strings.ContainsAny(body, "\x00\r") || strings.TrimSpace(body) == "" && included || !included && strings.TrimSpace(body) != "" {
 		return result, badNotes(source)
 	}
@@ -114,9 +114,50 @@ func badNotes(path string) *diagnostic {
 	return &diagnostic{"INVALID_NOTES", "input", "Invalid release body.", true, "Supply UTF-8 Markdown via --notes without rellog markers. Leave the body empty only for an entirely excluded release.", nil, path, "notes"}
 }
 
-func isHeading(line string) bool {
-	text := strings.TrimSpace(line)
-	return text == "##" || strings.HasPrefix(text, "## ") || strings.HasPrefix(text, "##\t")
+// A Markdown block heading or fence may have up to three leading spaces.
+func blockLine(line string) string {
+	content := strings.TrimLeft(line, " ")
+	if len(line)-len(content) > 3 || strings.HasPrefix(content, "\t") {
+		return ""
+	}
+	return strings.TrimSpace(content)
+}
+
+// Only the top-level headings and the generated body boundaries define
+// release sections. Skip fenced examples and HTML comment blocks.
+type markdownBlock struct {
+	fence   string
+	comment bool
+}
+
+func (b *markdownBlock) active() bool { return b.fence != "" || b.comment }
+
+func (b *markdownBlock) consume(line string) bool {
+	text := blockLine(line)
+	if b.fence != "" {
+		if strings.HasPrefix(text, b.fence) && strings.Trim(text, string(b.fence[0])) == "" {
+			b.fence = ""
+		}
+		return true
+	}
+	if b.comment {
+		if strings.Contains(line, "-->") {
+			b.comment = false
+		}
+		return true
+	}
+	if strings.HasPrefix(text, "<!--") {
+		b.comment = !strings.Contains(text, "-->")
+		return true
+	}
+	if strings.HasPrefix(text, "```") || strings.HasPrefix(text, "~~~") {
+		marker := text[:len(text)-len(strings.TrimLeft(text, string(text[0])))]
+		if marker[0] == '~' || !strings.Contains(text[len(marker):], "`") {
+			b.fence = marker
+			return true
+		}
+	}
+	return false
 }
 
 const changelog = "CHANGELOG.md"
@@ -125,40 +166,97 @@ func drift(path string) *diagnostic {
 	return releaseConflict("RELEASE_DRIFT", path, "Restore the matching note, manifest and CHANGELOG section from version control before amending.")
 }
 
-// Legacy entry bodies can contain arbitrary headings. Ignore those headings
-// and refuse ambiguous section boundaries.
-func section(log string, id releaseID) (start, end int, problem *diagnostic) {
-	start, end = -1, len(log)
+type changelogSections struct {
+	first, start, end int
+}
+
+func invalidChangelog() *diagnostic {
+	return releaseConflict("RELEASE_DRIFT", changelog, "Fix the CHANGELOG body markers, unclosed Markdown blocks or duplicate release headings before retrying.")
+}
+
+// Legacy entry bodies and managed release bodies may contain headings.
+func section(log string, id releaseID) (changelogSections, *diagnostic) {
+	positions := changelogSections{first: len(log), start: -1, end: len(log)}
 	inBody := false
-	offset := 0
-	for line := range strings.SplitAfterSeq(log, "\n") {
+	var block markdownBlock
+	content := strings.TrimPrefix(log, "\ufeff")
+	offset := len(log) - len(content)
+	for line := range strings.SplitAfterSeq(content, "\n") {
+		start := offset
+		offset += len(line)
 		text := strings.TrimSpace(line)
-		switch text {
-		case "<!-- rellog:body:start -->", "<!-- rellog:body:end -->":
-			opening := text == "<!-- rellog:body:start -->"
-			if opening == inBody {
-				return 0, 0, drift(changelog)
-			}
-			inBody = opening
-		default:
-			if !inBody && isHeading(text) {
-				if start >= 0 && end == len(log) {
-					end = offset
+		if !block.active() {
+			switch text {
+			case "<!-- rellog:body:start -->", "<!-- rellog:body:end -->":
+				opening := text == "<!-- rellog:body:start -->"
+				if opening == inBody {
+					return positions, invalidChangelog()
 				}
-				if strings.TrimSpace(text[2:]) == string(id) {
-					if start >= 0 {
-						return 0, 0, drift(changelog)
-					}
-					start = offset
-				}
+				inBody = opening
+				continue
 			}
 		}
-		offset += len(line)
+		if inBody || block.consume(line) {
+			continue
+		}
+		text = blockLine(line)
+		if text != "##" && !strings.HasPrefix(text, "## ") && !strings.HasPrefix(text, "##\t") {
+			continue
+		}
+		if positions.first == len(log) {
+			positions.first = start
+		}
+		if positions.start >= 0 && positions.end == len(log) {
+			positions.end = start
+		}
+		if strings.TrimSpace(text[2:]) == string(id) {
+			if positions.start >= 0 {
+				return positions, invalidChangelog()
+			}
+			positions.start = start
+		}
 	}
-	if inBody {
-		return 0, 0, drift(changelog)
+	if inBody || block.active() {
+		return positions, invalidChangelog()
 	}
-	return start, end, nil
+	return positions, nil
+}
+
+func normalizeLF(text string) string {
+	return strings.ReplaceAll(text, "\r\n", "\n")
+}
+
+// Follow the first line ending in an existing file or section.
+func lineEnding(text string) string {
+	first, _, _ := strings.Cut(text, "\n")
+	if strings.HasSuffix(first, "\r") {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+func insertNote(log string, at int, note string) string {
+	prefix, suffix := log[:at], log[at:]
+	eol := lineEnding(log)
+	if log == "" {
+		prefix = "# CHANGELOG\n\n"
+	}
+	if strings.TrimPrefix(prefix, "\ufeff") != "" {
+		if !strings.HasSuffix(prefix, "\n") {
+			prefix += eol
+		}
+		if !strings.HasSuffix(normalizeLF(prefix), "\n\n") {
+			prefix += eol
+		}
+	}
+	text := prefix + strings.ReplaceAll(note, "\n", eol)
+	if suffix != "" {
+		text += eol + suffix
+	}
+	if !strings.HasSuffix(text, "\n") {
+		text += eol
+	}
+	return text
 }
 
 func validDigest(value string) bool {
@@ -171,7 +269,7 @@ func validDigest(value string) bool {
 
 func parseManifest(data []byte, id releaseID, note []byte) bool {
 	var m manifest
-	if json.Unmarshal(data, &m, json.RejectUnknownMembers(true)) != nil || m.SchemaVersion != 1 || m.Release != id || len(m.Records) == 0 || m.NoteSHA256 != digest(note) {
+	if json.Unmarshal(data, &m, json.RejectUnknownMembers(true)) != nil || m.SchemaVersion != 1 || m.Release != id || len(m.Records) == 0 || m.NoteSHA256 != digest([]byte(normalizeLF(string(note)))) {
 		return false
 	}
 	var previous recordID
@@ -199,42 +297,43 @@ func (r releaseResult) plan(amend bool) ([]artifact, *diagnostic) {
 	}
 	meta.after = append(data, '\n')
 	old := string(log.before)
-	start, end, e := section(old, id)
+	positions, e := section(old, id)
 	if e != nil {
 		return nil, e
 	}
 	if amend {
-		if note.before == nil || meta.before == nil || start < 0 {
+		if note.before == nil || meta.before == nil || positions.start < 0 {
 			return nil, releaseConflict("RELEASE_MISSING", note.path, "Amend only a complete release created with prepare. Restore missing files first.")
 		}
 		if !parseManifest(meta.before, id, note.before) {
 			return nil, drift(meta.path)
 		}
-		if !bytes.HasPrefix(note.before, []byte("## "+string(id)+"\n")) || !strings.HasPrefix(old[start:end], string(note.before)) || strings.Trim(old[start+len(note.before):end], "\r\n") != "" {
+		priorNote := normalizeLF(string(note.before))
+		priorSection := old[positions.start:positions.end]
+		canonicalSection := normalizeLF(priorSection)
+		if !strings.HasPrefix(priorNote, "## "+string(id)+"\n") || !strings.HasPrefix(canonicalSection, priorNote) || strings.Trim(canonicalSection[len(priorNote):], "\n") != "" {
 			return nil, drift(changelog)
 		}
-		log.after = []byte(old[:start] + r.Note + old[start+len(note.before):])
+		if r.Note == priorNote {
+			note.after = note.before
+			log.after = log.before
+		} else {
+			// Preserve the existing section separator and the bytes outside it.
+			tail := priorSection[len(strings.TrimRight(priorSection, "\r\n")):]
+			separator := tail[strings.IndexByte(tail, '\n')+1:]
+			note.after = []byte(strings.ReplaceAll(r.Note, "\n", lineEnding(string(note.before))))
+			log.after = []byte(old[:positions.start] + strings.ReplaceAll(r.Note, "\n", lineEnding(priorSection)) + separator + old[positions.end:])
+		}
+		if normalizeLF(string(meta.before)) == string(meta.after) {
+			meta.after = meta.before
+		}
 	} else {
-		if note.before != nil || meta.before != nil || start >= 0 {
+		if note.before != nil || meta.before != nil || positions.start >= 0 {
 			return nil, releaseConflict("RELEASE_EXISTS", note.path, "Use amend for an existing managed release or choose a new ID.")
 		}
-		header := ""
-		if old == "" {
-			header = "# CHANGELOG\n\n"
-		} else if strings.HasPrefix(old, "# ") {
-			title, rest, _ := strings.Cut(old, "\n")
-			header = title + "\n\n"
-			old = strings.TrimLeft(rest, "\r\n")
-		}
-		text := header + r.Note
-		if old != "" {
-			text += "\n" + old
-		}
-		if !strings.HasSuffix(text, "\n") {
-			text += "\n"
-		}
-		log.after = []byte(text)
+		log.after = []byte(insertNote(old, positions.first, r.Note))
 	}
+
 	var files []artifact
 	for _, a := range []artifact{note, log, meta} {
 		if !bytes.Equal(a.before, a.after) {

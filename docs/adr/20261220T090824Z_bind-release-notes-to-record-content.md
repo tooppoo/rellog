@@ -9,7 +9,7 @@ Issue #50 requires retained change records, explicit release membership and a wa
 
 ## Decision
 
-Keep a small release manifest beside the Markdown artifacts. Hash the selected record content and its decision for this release, independently of the revision counter and decisions for other releases. Hash the generated note bytes separately. Keep the record files and use their Git history to reproduce earlier revisions. The [release preparation contract](../releases.md) defines the persisted format and operations.
+Keep a small release manifest beside the Markdown artifacts. Hash the selected record content and its decision for this release, independently of the revision counter and decisions for other releases. Hash the generated note bytes separately after CRLF-to-LF normalization, so a Git checkout does not invalidate the content hash. Keep the record files and use their Git history to reproduce earlier revisions. The [release preparation contract](../releases.md) defines the persisted format and operations.
 
 The manifest is a claim about selection at preparation time. Human approval and the semantic adequacy of the note remain project decisions. Keep them independent of executing the preparation command.
 

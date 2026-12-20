@@ -262,6 +262,7 @@ case "malformed legacy body markers and duplicate target headings fail closed" {
   assert {
     exit 5
     stderr contains "RELEASE_DRIFT"
+    stderr contains "Fix the CHANGELOG"
   }
   $ printf '## v1\n\n## v1\n' > CHANGELOG.md
   assert {
@@ -311,5 +312,141 @@ case "restore old content when the last release file cannot be written" {
     exit 0
     file <"CHANGELOG.md"> contains "Historical"
     file <"CHANGELOG.md"> contains "New release."
+  }
+  $ cp CHANGELOG.md log.before && cp .rellog/release-notes/v2.md note.before && cp .rellog/releases/v2.json manifest.before && chmod 555 .rellog/releases
+  assert {
+    exit 0
+  }
+  $ status=0; echo 'Revised release.' | rellog amend v2 --notes - --run --format json || status=$?; chmod 755 .rellog/releases; exit "$status"
+  assert {
+    exit 2
+    stderr contains "STORAGE_ERROR"
+    stderr contains "\"state\":\"rolledBack\""
+  }
+  $ cmp log.before CHANGELOG.md && cmp note.before .rellog/release-notes/v2.md && cmp manifest.before .rellog/releases/v2.json
+  assert {
+    exit 0
+  }
+}
+
+case "keep a CHANGELOG preamble and amend after CRLF checkout" {
+  $ echo '{"schemaVersion":1,"id":"change","revision":1,"intent":"review","outcome":"offline","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ printf '# Changelog\n\nAll notable changes are documented here.\n\n## v1\n\nOld\n' > CHANGELOG.md
+  assert {
+    exit 0
+  }
+  $ printf '\357\273\277First note.\r\n' | rellog prepare v2 --notes - --run
+  assert {
+    exit 0
+  }
+  $ { printf '# Changelog\n\nAll notable changes are documented here.\n\n'; cat .rellog/release-notes/v2.md; printf '\n## v1\n\nOld\n'; } > expected && cmp expected CHANGELOG.md
+  assert {
+    exit 0
+  }
+  $ for f in CHANGELOG.md .rellog/release-notes/v2.md .rellog/releases/v2.json; do awk '{printf "%s\r\n",$0}' "$f" > crlf && mv crlf "$f"; done
+  assert {
+    exit 0
+  }
+  $ echo 'First note.' | rellog amend v2 --notes - --run --format json
+  assert {
+    exit 0
+    stdout contains "\"fileChanges\":[]"
+  }
+  $ echo 'Second note.' | rellog amend v2 --notes - --run
+  assert {
+    exit 0
+    file <"CHANGELOG.md"> contains "All notable changes are documented here."
+    file <"CHANGELOG.md"> contains "Second note."
+    file <"CHANGELOG.md"> contains "Old"
+  }
+  $ sed 's/Second note./Edited./' CHANGELOG.md > changed && mv changed CHANGELOG.md && echo 'Third note.' | rellog amend v2 --notes - --run --format json
+  assert {
+    exit 5
+    stderr contains "RELEASE_DRIFT"
+    file <".rellog/release-notes/v2.md"> contains "Second note."
+  }
+}
+
+case "reconcile explicit decisions and reject unresolved amendments" {
+  $ echo '{"schemaVersion":1,"id":"change","revision":1,"intent":"review","outcome":"offline","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ printf '\357\273\277' | rellog prepare v2 --notes - --run --format json
+  assert {
+    exit 3
+    stderr contains "INVALID_NOTES"
+  }
+  $ echo 'First note.' | rellog prepare v2 --notes - --run
+  assert {
+    exit 0
+  }
+  $ cp CHANGELOG.md log.before && cp .rellog/release-notes/v2.md note.before && cp .rellog/releases/v2.json manifest.before && sed 's/"revision": 1/"revision": 2/;s/"included"/"pending"/' .rellog/records/change.json | rellog record update -
+  assert {
+    exit 0
+  }
+  $ echo 'Pending.' | rellog amend v2 --notes - --run --format json
+  assert {
+    exit 5
+    stderr contains "PENDING"
+  }
+  $ cmp log.before CHANGELOG.md && cmp note.before .rellog/release-notes/v2.md && cmp manifest.before .rellog/releases/v2.json
+  assert {
+    exit 0
+  }
+  $ sed 's/"revision": 2/"revision": 3/;s/"pending"/"excluded"/' .rellog/records/change.json | rellog record update -
+  assert {
+    exit 0
+  }
+  $ printf '\357\273\277' | rellog amend v2 --notes - --run
+  assert {
+    exit 0
+    file <".rellog/releases/v2.json"> contains "excluded"
+    not {
+      file <"CHANGELOG.md"> contains "First note."
+    }
+  }
+  $ sed 's/"revision": 3/"revision": 4/;s/"excluded"/"included"/' .rellog/records/change.json | rellog record update -
+  assert {
+    exit 0
+  }
+  $ echo 'Included again.' | rellog amend v2 --notes - --run
+  assert {
+    exit 0
+    file <"CHANGELOG.md"> contains "Included again."
+    file <".rellog/releases/v2.json"> contains "included"
+  }
+}
+
+case "report a stale staging file and retain its contents" {
+  $ echo '{"schemaVersion":1,"id":"change","revision":1,"intent":"review","outcome":"offline","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo 'Preserve this file.' > CHANGELOG.md.tmp
+  assert {
+    exit 0
+  }
+  $ echo 'New.' | rellog prepare v2 --notes - --run --format json
+  assert {
+    exit 5
+    stderr contains "WRITE_BUSY"
+    stderr contains "CHANGELOG.md.tmp"
+    stderr contains "rolledBack"
+    file <"CHANGELOG.md.tmp"> contains "Preserve this file."
+    not {
+      file <"CHANGELOG.md"> exists
+    }
+    not {
+      file <".rellog/release-notes/v2.md"> exists
+    }
+  }
+  $ rm CHANGELOG.md.tmp && echo 'New.' | rellog prepare v2 --notes - --run
+  assert {
+    exit 0
+    file <"CHANGELOG.md"> contains "New."
   }
 }

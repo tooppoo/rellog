@@ -61,11 +61,15 @@ func replaceFile(path string, data []byte) error {
 	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
 		return statErr
 	}
-	f, err := os.CreateTemp(dir, ".rellog-*")
+	if info != nil && !info.Mode().IsRegular() {
+		return errors.New("target is not a regular file")
+	}
+	stage := path + ".tmp"
+	f, err := os.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(f.Name()) }()
+	defer func() { _ = os.Remove(stage) }()
 	if info != nil {
 		if err := f.Chmod(info.Mode().Perm()); err != nil {
 			_ = f.Close()
@@ -80,7 +84,15 @@ func replaceFile(path string, data []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), path)
+	return os.Rename(stage, path)
+}
+
+func writeFailure(path string, err error) *diagnostic {
+	var pathErr *os.PathError
+	if errors.Is(err, os.ErrExist) && errors.As(err, &pathErr) && pathErr.Path == path+".tmp" {
+		return &diagnostic{"WRITE_BUSY", "conflict", "Staging file already exists.", true, "Check for active writers, then resolve the staging file collision before retrying.", nil, pathErr.Path, ""}
+	}
+	return ioFailure(path)
 }
 
 func (p *report) apply(files []artifact, write func(string, []byte) error) *diagnostic {
@@ -91,14 +103,16 @@ func (p *report) apply(files []artifact, write func(string, []byte) error) *diag
 		}
 		c := change{action, a.path, "planned"}
 		if !p.DryRun {
-			if write(a.path, a.after) != nil {
-				problem := ioFailure(a.path)
+			if err := write(a.path, a.after); err != nil {
+				problem := writeFailure(a.path, err)
 				for j := i - 1; j >= 0; j-- {
 					prev := files[j]
 					p.FileChanges[j].State = "rolledBack"
 					if write(prev.path, prev.before) != nil {
 						p.FileChanges[j].State = "rollbackFailed"
 						problem.Code = "ROLLBACK_FAILED"
+						problem.Category = "filesystem"
+						problem.Message = "A file write and rollback failed."
 						problem.Recovery = "Restore the affected release files from version control before retrying."
 					}
 				}

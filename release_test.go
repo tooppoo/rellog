@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -100,6 +101,105 @@ func TestRollbackFailureReportsActualState(t *testing.T) {
 	for _, path := range []string{"new", "fail"} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("%s unexpectedly exists", path)
+		}
+	}
+}
+
+func TestPrepareAndAmendPreservePreamble(t *testing.T) {
+	// Vary the preamble and the presence of a historical section. The
+	// amendment must change only the new release body.
+	for i, prefix := range []string{"# Changelog\n\nPreface\n\n", "Preface\n\n", "\ufeff# Changelog\n\nPreface\n\n", "<!-- comment -->\n# Changelog\n\nPreface\n\n", "# Changelog\n\nFormat:\n\n```md\n## VERSION\n```\n\n", "# Changelog\n\n<!-- example\n## VERSION\n-->\n\n", "# Changelog\n\n~~~~md\n~~~\n## VERSION\n~~~~\n\n", "\ufeff"} {
+		for _, history := range []string{"", "## v1\n\nOld\n"} {
+			t.Run(fmt.Sprintf("%d/history_%t", i, history != ""), func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				r := record{SchemaVersion: 1, ID: "change", Revision: 1, Intent: "review", Outcome: "new", Releases: map[releaseID]decision{"v2": "included"}}
+				if _, e := save(r, true, false); e != nil {
+					t.Fatal(e)
+				}
+				if err := os.WriteFile(changelog, []byte(prefix+history), 0600); err != nil {
+					t.Fatal(err)
+				}
+				for _, body := range []string{"first", "revised"} {
+					if err := os.WriteFile("draft", []byte(body), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if e := new(report).release("v2", "draft", body == "revised"); e != nil {
+						t.Fatal(e)
+					}
+					note, err := os.ReadFile(".rellog/release-notes/v2.md")
+					if err != nil {
+						t.Fatal(err)
+					}
+					log, err := os.ReadFile(changelog)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want := prefix + string(note)
+					if history != "" {
+						want += "\n" + history
+					}
+					if string(log) != want || !bytes.Contains(note, []byte(body)) {
+						t.Fatalf("want %q, got %q", want, log)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestManagedFilePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file permissions")
+	}
+	t.Chdir(t.TempDir())
+	reference, err := os.OpenFile("reference", os.O_CREATE|os.O_WRONLY, 0666)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reference.Close(); err != nil {
+		t.Fatal(err)
+	}
+	mode := func(path string) os.FileMode {
+		t.Helper()
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Mode().Perm()
+	}
+	r := record{SchemaVersion: 1, ID: "change", Revision: 1, Intent: "review", Outcome: "new", Releases: map[releaseID]decision{"v2": "included"}}
+	if _, e := save(r, true, false); e != nil {
+		t.Fatal(e)
+	}
+	if err := os.WriteFile("draft", []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if e := new(report).release("v2", "draft", false); e != nil {
+		t.Fatal(e)
+	}
+	paths := []string{recordPath(r.ID), changelog, ".rellog/release-notes/v2.md", ".rellog/releases/v2.json"}
+	for _, path := range paths {
+		if mode(path) != mode("reference") {
+			t.Fatalf("%s mode %o, want %o", path, mode(path), mode("reference"))
+		}
+		if err := os.Chmod(path, 0660); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.Revision++
+	r.Outcome = "revised"
+	if _, e := save(r, false, false); e != nil {
+		t.Fatal(e)
+	}
+	if err := os.WriteFile("draft", []byte("revised"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if e := new(report).release("v2", "draft", true); e != nil {
+		t.Fatal(e)
+	}
+	for _, path := range paths {
+		if mode(path) != 0660 {
+			t.Fatalf("%s mode %o, want 0660", path, mode(path))
 		}
 	}
 }

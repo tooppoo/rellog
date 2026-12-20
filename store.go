@@ -90,8 +90,7 @@ func encodeRecord(r record) []byte {
 	return append(data, '\n')
 }
 
-// Plan twice so a concurrent writer cannot invalidate the revision check
-// between validation and acquisition of the exclusive staging file.
+// Plan again under the project write lock before applying a change.
 func plan(r record, create bool) (string, *diagnostic) {
 	path := recordPath(r.ID)
 	_, err := os.Lstat(path)
@@ -139,26 +138,13 @@ func save(r record, create, dry bool) (string, *diagnostic) {
 		return "", problem
 	}
 	defer unlock()
-	path := recordPath(r.ID)
-	stage := path + ".tmp"
-	f, err := os.OpenFile(stage, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if errors.Is(err, os.ErrExist) {
-		return "", conflict(stage, "WRITE_BUSY", "Retry after the writer finishes. Remove a stale staging file only after checking for active writers.")
-	}
-	if err != nil {
-		return "", ioFailure(stage)
-	}
-	defer func() { _ = os.Remove(stage) }()
-	_, err = f.Write(encodeRecord(r))
-	if f.Close() != nil || err != nil {
-		return "", ioFailure(stage)
-	}
 	action, e = plan(r, create)
 	if e != nil || action == "" {
-		return "", e
+		return action, e
 	}
-	if os.Rename(stage, path) != nil {
-		return "", ioFailure(path)
+	path := recordPath(r.ID)
+	if err := replaceFile(path, encodeRecord(r)); err != nil {
+		return "", writeFailure(path, err)
 	}
 	return action, nil
 }
