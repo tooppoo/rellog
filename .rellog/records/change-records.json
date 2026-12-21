@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "change-records",
+  "revision": 1,
+  "intent": "Capture the final purpose and impact of development changes before release drafting.",
+  "outcome": "Versioned JSON change records support intent, outcome, source and evidence references, explicit relations and per-release decisions. Create and update transactions detect stale revisions, and validation, listing and release export support noninteractive use and structured diagnostics. The entry-based CLI and interactive form were replaced; existing historical notes and CHANGELOG are retained.",
+  "sources": [
+    "issue:50",
+    "pr:61"
+  ],
+  "evidence": [
+    "https://github.com/tooppoo/rellog/actions/runs/50709519143/job/156476591136",
+    "https://github.com/tooppoo/rellog/actions/runs/50709519102/job/156476590436"
+  ],
+  "releases": {
+    "v0.2.0": "included"
+  }
+}
