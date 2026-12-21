@@ -118,7 +118,7 @@ func (p *report) run(op string, args []string, source string) *diagnostic {
 	return nil
 }
 
-func (p *report) release(id releaseID, notes string, amend bool) *diagnostic {
+func (p *report) release(id releaseID, notes string, amend, keep bool) *diagnostic {
 	var data []byte
 	if notes != "" {
 		var e *diagnostic
@@ -144,15 +144,43 @@ func (p *report) release(id releaseID, notes string, amend bool) *diagnostic {
 	if e != nil {
 		return e
 	}
-	result, e := newRelease(selectRecords(records, id, ""), data, notes)
+	artifacts, e := readRelease(id)
 	if e != nil {
 		return e
 	}
-	files, e := result.plan(amend)
+	prior := manifest{Retention: consumeRecords}
+	if keep {
+		prior.Retention = keepRecords
+	}
+	if amend {
+		prior, e = artifacts.validate(id)
+		if e != nil {
+			return e
+		}
+		if keep && prior.policy() != keepRecords {
+			return releaseConflict("RETENTION_CONFLICT", artifacts.meta.path, "Amend inherits the retention policy of the prepared release.")
+		}
+	} else if artifacts.note.before != nil || artifacts.meta.before != nil || artifacts.positions.start >= 0 {
+		return releaseConflict("RELEASE_EXISTS", artifacts.note.path, "Use amend for an existing managed release or choose a new ID.")
+	}
+	result, e := releaseSelection(selectRecords(records, id, ""), prior)
 	if e != nil {
 		return e
 	}
-	if e := p.apply(files, replaceFile); e != nil {
+	result, e = result.withNote(data, notes)
+	if e != nil {
+		return e
+	}
+	deletions, e := result.planConsumption(records)
+	if e != nil {
+		return e
+	}
+	files, e := result.plan(artifacts, amend)
+	if e != nil {
+		return e
+	}
+	files = append(files, deletions...)
+	if e := p.apply(files, replaceFileWithMode); e != nil {
 		return e
 	}
 	p.Result = result
@@ -286,13 +314,13 @@ func execute(args []string) int {
 	}
 	for _, name := range []string{"prepare", "amend"} {
 		var notes string
-		var run, dry bool
+		var run, dry, keep bool
 		summary := "Preview a new release without overwriting existing notes."
 		if name == "amend" {
 			summary = "Preview a replacement for an existing managed release."
 		}
 		cmd := &cobra.Command{Use: name + " RELEASE-ID", Short: summary,
-			Long:    summary + " Supply the full Markdown body. The release heading and body markers are generated. Omit notes for an entirely excluded release. --run writes the note, CHANGELOG.md and release manifest.",
+			Long:    summary + " Supply the full Markdown body. The release heading and body markers are generated. Omit notes for an entirely excluded release. --run writes the note, CHANGELOG.md and manifest. Preparation consumes eligible records by default. Amendment inherits the release's retention policy.",
 			Example: "  rellog " + name + " cli/v2 --notes notes.md",
 			Run: func(cmd *cobra.Command, args []string) {
 				p.Command = name
@@ -301,10 +329,11 @@ func execute(args []string) int {
 					p.Error = usage()
 					return
 				}
-				p.Error = p.release(releaseID(args[0]), notes, name == "amend")
+				p.Error = p.release(releaseID(args[0]), notes, name == "amend", keep)
 			}}
 		cmd.Flags().StringVar(&notes, "notes", "", "Markdown body file or - for stdin")
-		cmd.Flags().BoolVar(&run, "run", false, "Write the previewed artifacts")
+		cmd.Flags().BoolVar(&run, "run", false, "Apply the previewed file changes")
+		cmd.Flags().BoolVar(&keep, "keep-records", false, "Retain records when preparing; assert the retained policy when amending")
 		cmd.Flags().BoolVar(&dry, "dry-run", false, "Preview without writing (default)")
 		root.AddCommand(cmd)
 	}

@@ -7,7 +7,7 @@ case "preview, prepare and amend a nested release without consuming records" {
   assert {
     exit 0
   }
-  $ rellog prepare cli/v2 --notes draft --format json
+  $ rellog prepare cli/v2 --keep-records --notes draft --format json
   assert {
     exit 0
     stderr empty
@@ -25,7 +25,7 @@ case "preview, prepare and amend a nested release without consuming records" {
       file <"CHANGELOG.md"> contains "cli/v2"
     }
   }
-  $ rellog prepare cli/v2 --notes draft --run
+  $ rellog prepare cli/v2 --keep-records --notes draft --run
   assert {
     exit 0
     file <".rellog/release-notes/cli/v2.md"> contains "## cli/v2"
@@ -35,7 +35,7 @@ case "preview, prepare and amend a nested release without consuming records" {
     file <"CHANGELOG.md"> contains "History"
     file <".rellog/records/offline.json"> exists
   }
-  $ rellog prepare cli/v2 --notes draft --run --format json
+  $ rellog prepare cli/v2 --keep-records --notes draft --run --format json
   assert {
     exit 5
     stdout empty
@@ -73,7 +73,7 @@ case "preview, prepare and amend a nested release without consuming records" {
 }
 
 case "empty decisions differ from missing scope and pending work" {
-  $ rellog prepare v1 --run --format json
+  $ rellog prepare v1 --keep-records --run --format json
   assert {
     exit 5
     stderr contains "UNRECORDED"
@@ -85,7 +85,7 @@ case "empty decisions differ from missing scope and pending work" {
   assert {
     exit 0
   }
-  $ rellog prepare v2 --run --format json
+  $ rellog prepare v2 --keep-records --run --format json
   assert {
     exit 5
     stderr contains "PENDING"
@@ -93,7 +93,7 @@ case "empty decisions differ from missing scope and pending work" {
       file <"CHANGELOG.md"> exists
     }
   }
-  $ rellog prepare v1 --run --format json
+  $ rellog prepare v1 --keep-records --run --format json
   assert {
     exit 0
     file <".rellog/releases/v1.json"> contains "excluded"
@@ -114,7 +114,7 @@ case "help, invalid flags and unsafe paths do not write" {
     exit 7
     stderr contains "INVALID_ARGUMENT"
   }
-  $ rellog prepare v1 --run --dry-run --format json
+  $ rellog prepare v1 --keep-records --run --dry-run --format json
   assert {
     exit 7
     stdout empty
@@ -130,7 +130,7 @@ case "refuse missing relation, conflict and ambiguous bodies" {
   assert {
     exit 0
   }
-  $ echo 'Removed.' | rellog prepare v2 --notes - --run --format json
+  $ echo 'Removed.' | rellog prepare v2 --keep-records --notes - --run --format json
   assert {
     exit 3
     stderr contains "UNRESOLVED_RELATION"
@@ -139,7 +139,7 @@ case "refuse missing relation, conflict and ambiguous bodies" {
   assert {
     exit 0
   }
-  $ echo 'Removed.' | rellog prepare v2 --notes - --run --format json
+  $ echo 'Removed.' | rellog prepare v2 --keep-records --notes - --run --format json
   assert {
     exit 3
     stderr contains "RELEASE_CONFLICT"
@@ -148,17 +148,17 @@ case "refuse missing relation, conflict and ambiguous bodies" {
   assert {
     exit 0
   }
-  $ rellog prepare v2 --run --format json
+  $ rellog prepare v2 --keep-records --run --format json
   assert {
     exit 3
     stderr contains "INVALID_NOTES"
   }
-  $ echo '<!-- rellog:body:end -->' | rellog prepare v2 --notes - --run --format json
+  $ echo '<!-- rellog:body:end -->' | rellog prepare v2 --keep-records --notes - --run --format json
   assert {
     exit 3
     stderr contains "INVALID_NOTES"
   }
-  $ rellog prepare v2 --notes missing.txt --run --format json
+  $ rellog prepare v2 --keep-records --notes missing.txt --run --format json
   assert {
     exit 2
     stderr contains "STORAGE_ERROR"
@@ -186,7 +186,7 @@ case "preserve legacy and reject missing or corrupted managed metadata" {
     stderr contains "RELEASE_MISSING"
     file <".rellog/release-notes/v1.md"> contains "Historical"
   }
-  $ printf '## Details\n\nNew text\n' | rellog prepare v2 --notes - --run --format json
+  $ printf '## Details\n\nNew text\n' | rellog prepare v2 --keep-records --notes - --run --format json
   assert {
     exit 0
     stdout contains "\"unverifiedEvidence\":[\"docs\"]"
@@ -219,7 +219,7 @@ case "lock contention and invalid artifact paths fail without overwrites" {
   assert {
     exit 0
   }
-  $ rellog prepare v1 --run --format json
+  $ rellog prepare v1 --keep-records --run --format json
   assert {
     exit 5
     stderr contains "WRITE_BUSY"
@@ -236,7 +236,7 @@ case "lock contention and invalid artifact paths fail without overwrites" {
   assert {
     exit 0
   }
-  $ rellog prepare v1 --format json
+  $ rellog prepare v1 --keep-records --format json
   assert {
     exit 2
     stderr contains "STORAGE_ERROR"
@@ -258,7 +258,7 @@ case "malformed legacy body markers and duplicate target headings fail closed" {
   assert {
     exit 0
   }
-  $ rellog prepare v1 --run --format json
+  $ rellog prepare v1 --keep-records --run --format json
   assert {
     exit 5
     stderr contains "RELEASE_DRIFT"
@@ -268,7 +268,7 @@ case "malformed legacy body markers and duplicate target headings fail closed" {
   assert {
     exit 0
   }
-  $ rellog prepare v1 --run --format json
+  $ rellog prepare v1 --keep-records --run --format json
   assert {
     exit 5
     stderr contains "RELEASE_DRIFT"
@@ -287,7 +287,7 @@ case "restore old content when the last release file cannot be written" {
   assert {
     exit 0
   }
-  $ status=0; echo 'New release.' | rellog prepare v2 --notes - --run --format json || status=$?; chmod 755 .rellog/releases; exit "$status"
+  $ status=0; echo 'New release.' | rellog prepare v2 --keep-records --notes - --run --format json || status=$?; chmod 755 .rellog/releases; exit "$status"
   assert {
     exit 2
     stdout empty
@@ -307,7 +307,7 @@ case "restore old content when the last release file cannot be written" {
   assert {
     exit 0
   }
-  $ echo 'New release.' | rellog prepare v2 --notes - --run
+  $ echo 'New release.' | rellog prepare v2 --keep-records --notes - --run
   assert {
     exit 0
     file <"CHANGELOG.md"> contains "Historical"
@@ -338,7 +338,7 @@ case "keep a CHANGELOG preamble and amend after CRLF checkout" {
   assert {
     exit 0
   }
-  $ printf '\357\273\277First note.\r\n' | rellog prepare v2 --notes - --run
+  $ printf '\357\273\277First note.\r\n' | rellog prepare v2 --keep-records --notes - --run
   assert {
     exit 0
   }
@@ -375,12 +375,12 @@ case "reconcile explicit decisions and reject unresolved amendments" {
   assert {
     exit 0
   }
-  $ printf '\357\273\277' | rellog prepare v2 --notes - --run --format json
+  $ printf '\357\273\277' | rellog prepare v2 --keep-records --notes - --run --format json
   assert {
     exit 3
     stderr contains "INVALID_NOTES"
   }
-  $ echo 'First note.' | rellog prepare v2 --notes - --run
+  $ echo 'First note.' | rellog prepare v2 --keep-records --notes - --run
   assert {
     exit 0
   }
@@ -430,7 +430,7 @@ case "report a stale staging file and retain its contents" {
   assert {
     exit 0
   }
-  $ echo 'New.' | rellog prepare v2 --notes - --run --format json
+  $ echo 'New.' | rellog prepare v2 --keep-records --notes - --run --format json
   assert {
     exit 5
     stderr contains "WRITE_BUSY"
@@ -444,7 +444,7 @@ case "report a stale staging file and retain its contents" {
       file <".rellog/release-notes/v2.md"> exists
     }
   }
-  $ rm CHANGELOG.md.tmp && echo 'New.' | rellog prepare v2 --notes - --run
+  $ rm CHANGELOG.md.tmp && echo 'New.' | rellog prepare v2 --keep-records --notes - --run
   assert {
     exit 0
     file <"CHANGELOG.md"> contains "New."

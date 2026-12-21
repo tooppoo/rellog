@@ -23,6 +23,11 @@
       "sha256": "fd5f28f0754f55d439f676fdf3d102d2b7ae545c84a4015429ea6741b9aa891e"
     },
     {
+      "id": "record-retention",
+      "decision": "included",
+      "sha256": "ccd83ace8fc47da9953c0c6c6aed5739cdc76177261e107c23a609b8faea6fd1"
+    },
+    {
       "id": "release-preparation",
       "decision": "included",
       "sha256": "cece5b1c6d9c6e224b62da2c4f325435fd06a48fd52fd3885cf554836b7aa7cc"
@@ -38,5 +43,6 @@
       "sha256": "267159db885190500cd7bea62da92dde53edf9bdce64fc52cbc221208e34d566"
     }
   ],
-  "noteSHA256": "b94e67107587bd8c097e9c608b2f6d2e6a2ea7b869d6d82f4fd87a9190924868"
+  "noteSHA256": "a7ce77b476205cb4975e2af9c78af12176569fbcf0a1674fee99c325b12dd068",
+  "retention": "keep"
 }

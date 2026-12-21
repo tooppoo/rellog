@@ -25,6 +25,7 @@ func lockStore() (func(), *diagnostic) {
 type artifact struct {
 	path          string
 	before, after []byte
+	mode          os.FileMode
 }
 
 func (a *artifact) read() *diagnostic {
@@ -44,6 +45,7 @@ func (a *artifact) read() *diagnostic {
 	if err != nil || !info.Mode().IsRegular() {
 		return ioFailure(a.path)
 	}
+	a.mode = info.Mode().Perm()
 	a.before, err = os.ReadFile(a.path)
 	if err != nil {
 		return ioFailure(a.path)
@@ -52,6 +54,10 @@ func (a *artifact) read() *diagnostic {
 }
 
 func replaceFile(path string, data []byte) error {
+	return replaceFileWithMode(path, data, nil)
+}
+
+func replaceFileWithMode(path string, data []byte, mode *os.FileMode) error {
 	if data == nil {
 		return os.Remove(path)
 	}
@@ -72,8 +78,12 @@ func replaceFile(path string, data []byte) error {
 		return err
 	}
 	defer func() { _ = os.Remove(stage) }()
-	if info != nil {
-		if err := f.Chmod(info.Mode().Perm()); err != nil {
+	if mode == nil && info != nil {
+		existing := info.Mode().Perm()
+		mode = &existing
+	}
+	if mode != nil {
+		if err := f.Chmod(*mode); err != nil {
 			_ = f.Close()
 			return err
 		}
@@ -97,20 +107,27 @@ func writeFailure(path string, err error) *diagnostic {
 	return ioFailure(path)
 }
 
-func (p *report) apply(files []artifact, write func(string, []byte) error) *diagnostic {
+func (p *report) apply(files []artifact, write func(string, []byte, *os.FileMode) error) *diagnostic {
 	for i, a := range files {
 		action := "modify"
-		if a.before == nil {
+		if a.after == nil {
+			action = "delete"
+		} else if a.before == nil {
 			action = "create"
 		}
 		c := change{action, a.path, "planned"}
 		if !p.DryRun {
-			if err := write(a.path, a.after); err != nil {
+			if err := write(a.path, a.after, nil); err != nil {
 				problem := writeFailure(a.path, err)
 				for j := i - 1; j >= 0; j-- {
 					prev := files[j]
 					p.FileChanges[j].State = "rolledBack"
-					if write(prev.path, prev.before) != nil {
+					var mode *os.FileMode
+					if prev.after == nil && prev.before != nil {
+						mode = &prev.mode
+					}
+					restoreErr := write(prev.path, prev.before, mode)
+					if restoreErr != nil {
 						p.FileChanges[j].State = "rollbackFailed"
 						problem.Code = "ROLLBACK_FAILED"
 						problem.Category = "filesystem"

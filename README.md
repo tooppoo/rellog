@@ -48,7 +48,7 @@ bin/rellog prepare cli/v2 --notes notes.md --run
 bin/rellog ready cli/v2
 ```
 
-The first command taking a release ID previews the note and planned files. The second writes the note, CHANGELOG and a manifest describing the selected records. Use `amend` with a full replacement body for revisions. `ready` checks the prepared artifacts against the current release scope without writing files. See the [release contract](docs/releases.md) and `rellog prepare --help`.
+The first command taking a release ID previews the note and planned files. The second writes the note, CHANGELOG and a manifest describing the selected records, then consumes eligible records. Pass `--keep-records` to preserve the full records for later use. Use `amend` with a full replacement body for revisions. `ready` checks the prepared artifacts against the current release scope without writing files. See the [release contract](docs/releases.md) and `rellog prepare --help`.
 
 ## Agent skill and runnable example
 
@@ -95,5 +95,7 @@ Neither enozunu nor an AI runtime is required to run the example or use the CLI.
 The new binary uses change records and supports preparing and amending managed release notes while retaining historical Markdown, CHANGELOG sections, config and pending entries. Keep [v0.1.4](https://github.com/tooppoo/rellog/releases/tag/v0.1.4) for the existing entry workflow. The new readiness check requires a managed manifest. See [migration and retention](docs/records.md#migration-and-retention) before upgrading. [Installation instructions](docs/installation.md) target published builds.
 
 ## Development
+
+When developing rellog itself, follow the [project-specific skill](skills/rellog-development/SKILL.md), selected by this repository's enozunu manifest. For the project's own releases, explicitly pass `--keep-records` when preparing or amending release notes so we can evaluate record retention across releases.
 
 Run `just test` for Go tests and [reportage E2E scenarios](e2e/README.md). `just ci` also checks combined coverage, formatting, vet, vulnerabilities and licenses. Tool versions live in [mise.toml](mise.toml).

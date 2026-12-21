@@ -9,11 +9,12 @@ import (
 )
 
 type readyResult struct {
-	Ready              bool           `json:"ready"`
-	Release            releaseID      `json:"release"`
-	Records            []releaseEntry `json:"records"`
-	WithoutEvidence    []recordID     `json:"withoutEvidence"`
-	UnverifiedEvidence []recordID     `json:"unverifiedEvidence"`
+	Ready              bool            `json:"ready"`
+	Release            releaseID       `json:"release"`
+	Retention          retentionPolicy `json:"retention"`
+	Records            []releaseEntry  `json:"records"`
+	WithoutEvidence    []recordID      `json:"withoutEvidence"`
+	UnverifiedEvidence []recordID      `json:"unverifiedEvidence"`
 }
 
 func checkWritePath(path string) *diagnostic {
@@ -57,10 +58,6 @@ func (p *report) ready(id releaseID) *diagnostic {
 		return e
 	}
 	scope := selectRecords(records, id, "")
-	current, e := releaseSelection(scope)
-	if e != nil {
-		return e
-	}
 	artifacts, e := readRelease(id)
 	if e != nil {
 		return e
@@ -68,7 +65,18 @@ func (p *report) ready(id releaseID) *diagnostic {
 	if e := checkReadyWrites(artifacts); e != nil {
 		return e
 	}
-	stored, e := artifacts.validate(id)
+	var stored manifest
+	if artifacts.meta.before == nil {
+		// Report unrecorded or pending scope before a missing prepared artifact.
+		if _, e := releaseSelection(scope, manifest{}); e != nil {
+			return e
+		}
+	}
+	stored, e = artifacts.validate(id)
+	if e != nil {
+		return e
+	}
+	current, e := releaseSelection(scope, stored)
 	if e != nil {
 		return e
 	}
@@ -98,6 +106,6 @@ func (p *report) ready(id releaseID) *diagnostic {
 	if e := checkReadyWrites(artifacts); e != nil {
 		return e
 	}
-	p.Result = readyResult{true, id, stored.Records, current.WithoutEvidence, current.UnverifiedEvidence}
+	p.Result = readyResult{true, id, stored.policy(), stored.Records, current.WithoutEvidence, current.UnverifiedEvidence}
 	return nil
 }

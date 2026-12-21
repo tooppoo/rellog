@@ -7,6 +7,12 @@
 enozunu config-version=1 {
   provider {
     skills {
+      skill "rellog-development" {
+        local {
+          path "skills/rellog-development"
+        }
+      }
+
       skill "cli-design" {
         git {
           url "https://github.com/tooppoo/catalog-agent-tools"
@@ -141,6 +147,10 @@ enozunu config-version=1 {
   // separately, remove provider.instructions and the when rules.
   consumer {
     claude {
+      use-skills "rellog-development" {
+        when "developing rellog or preparing a release of rellog itself"
+      }
+
       use-skills "grilling" {
         when "requirements or consequential design decisions need clarification or stress-testing"
       }

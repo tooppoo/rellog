@@ -37,6 +37,7 @@
 
 ## Skill usage
 
+- When developing rellog or preparing a release of rellog itself, always use the `rellog-development` skill.
 - When requirements or consequential design decisions need clarification or stress-testing, always use the `grilling` skill.
 - When reviewing or changing files in a git-kura-managed repository, always use the `git-kura` skill.
 - When designing, modifying, or reviewing CLI interfaces, always use the `cli-design` skill.

@@ -52,6 +52,8 @@ For a live project, set `release_id` to the requested ID. Run `rellog record val
 
 ## Prepare or amend reviewed notes
 
+For a managed release that has already consumed records, read its release note and manifest in addition to the current export. The export contains live records only. An empty live selection can coexist with consumed decisions. Retrieve historical record contents from version control when a revision needs that detail.
+
 When authorized to prepare a release, save the reviewed Markdown body to a separate file. Recheck the current release export and reconcile it with the review notes. Resolve every pending decision, missing relation and conflict first.
 
 ```sh
@@ -59,7 +61,7 @@ rellog prepare "$release_id" --notes notes.md --format json
 rellog prepare "$release_id" --notes notes.md --run --format json
 ```
 
-Check the preview's note, record decisions and evidence status before the write. For an existing managed release use `amend` with the full revised body. Omit `--notes` for an entirely excluded release. The CLI generates the release heading and boundary markers. Keep these generated lines out of the input. The write preserves the records and produces a note, manifest and CHANGELOG section. Report any rollback failures and review the resulting files. The project's approval policy determines when to perform the write. Run `rellog ready "$release_id" --format json` afterward and before release operations. Review the reported evidence gaps separately. A successful check establishes structural readiness only.
+Check the preview's note, record decisions and evidence status before the write. For an existing managed release use `amend` with the full revised body. Omit `--notes` for an entirely excluded release. The CLI generates the release heading and boundary markers. Keep these generated lines out of the input. The write produces a note, manifest and CHANGELOG section, then consumes eligible records by default. Inspect planned deletions in the preview. Use `--keep-records` on prepare when the project needs full record retention, including future relationship targets. Amendment inherits the preparation policy. Commit record versions before consumption when historical details are needed. Consumed record bodies are no longer available through record export. The manifest retains their release decisions and hashes; use version control for the original content. Report any rollback failures and review the resulting files. The project's approval policy determines when to perform the write. Run `rellog ready "$release_id" --format json` afterward and before release operations. Review the reported evidence gaps separately. A successful check establishes structural readiness only.
 
 ## Try an isolated example
 
