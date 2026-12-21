@@ -2,6 +2,17 @@
   "version": 1,
   "entries": [
     {
+      "source_name": "rellog-development",
+      "kind": "skill",
+      "source": {
+        "type": "local",
+        "path": "skills/rellog-development",
+        "resolved_path": "/home/agent/workspace/repo/.git/kura/worktrees/50-record-retention/skills/rellog-development"
+      },
+      "target_ai": "claude",
+      "target_path": ".claude/skills/rellog-development"
+    },
+    {
       "source_name": "grilling",
       "kind": "skill",
       "source": {
@@ -240,6 +251,17 @@
       },
       "target_ai": "claude",
       "target_path": "CLAUDE.md"
+    },
+    {
+      "source_name": "rellog-development",
+      "kind": "skill",
+      "source": {
+        "type": "local",
+        "path": "skills/rellog-development",
+        "resolved_path": "/home/agent/workspace/repo/.git/kura/worktrees/50-record-retention/skills/rellog-development"
+      },
+      "target_ai": "codex",
+      "target_path": ".agents/skills/rellog-development"
     },
     {
       "source_name": "grilling",

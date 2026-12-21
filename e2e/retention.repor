@@ -1,0 +1,207 @@
+case "consume selected records by default after preview and confirm readiness" {
+  $ echo '{"schemaVersion":1,"id":"feature","revision":1,"intent":"review","outcome":"offline","evidence":["ci:1"],"releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo '{"schemaVersion":1,"id":"internal","revision":1,"intent":"maintenance","outcome":"docs","releases":{"v2":"excluded"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo 'Offline.' | rellog prepare v2 --notes - --format json
+  assert {
+    exit 0
+    stdout contains "\"action\":\"delete\""
+    stdout contains "\"state\":\"planned\""
+    file <".rellog/records/feature.json"> exists
+    file <".rellog/records/internal.json"> exists
+    not {
+      file <"CHANGELOG.md"> exists
+    }
+  }
+  $ echo 'Offline.' | rellog prepare v2 --notes - --run --format json
+  assert {
+    exit 0
+    stdout contains "\"action\":\"delete\""
+    stdout contains "\"retention\":\"consume\""
+    file <".rellog/releases/v2.json"> contains "\"consumed\": true"
+    not {
+      file <".rellog/records/feature.json"> exists
+    }
+    not {
+      file <".rellog/records/internal.json"> exists
+    }
+  }
+  $ rellog ready v2 --format json
+  assert {
+    exit 0
+    stdout contains "\"ready\":true"
+    stdout contains "\"unverifiedEvidence\":[\"feature\"]"
+    stdout contains "\"withoutEvidence\":[\"internal\"]"
+    stdout contains "\"fileChanges\":[]"
+  }
+  $ rellog record export v2 --format json
+  assert {
+    exit 0
+    stdout contains "\"records\":[]"
+  }
+  $ echo 'Updated wording.' | rellog amend v2 --notes - --run
+  assert {
+    exit 0
+    file <"CHANGELOG.md"> contains "Updated wording."
+  }
+  $ rellog ready v2
+  assert {
+    exit 0
+  }
+  $ echo 'Duplicate.' | rellog prepare v2 --notes - --run --format json
+  assert {
+    exit 5
+    stderr contains "RELEASE_EXISTS"
+  }
+}
+
+case "preserve other release assignments and dependencies of live records" {
+  $ echo '{"schemaVersion":1,"id":"a","revision":1,"intent":"review","outcome":"a","relations":{"c":"extends"},"releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo '{"schemaVersion":1,"id":"b","revision":1,"intent":"review","outcome":"b","relations":{"a":"extends"},"releases":{"v2":"included","v3":"pending"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo '{"schemaVersion":1,"id":"c","revision":1,"intent":"review","outcome":"c","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo '{"schemaVersion":1,"id":"d","revision":1,"intent":"review","outcome":"d","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo '{"schemaVersion":1,"id":"unassigned","revision":1,"intent":"review","outcome":"later","relations":{"c":"related"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo 'New.' | rellog prepare v2 --notes - --run
+  assert {
+    exit 0
+    file <".rellog/records/a.json"> exists
+    file <".rellog/records/b.json"> exists
+    file <".rellog/records/c.json"> exists
+    file <".rellog/records/unassigned.json"> exists
+    not {
+      file <".rellog/records/d.json"> exists
+    }
+  }
+  $ rellog record validate && rellog ready v2
+  assert {
+    exit 0
+  }
+}
+
+case "amend consumes new records and inherits keep policy" {
+  $ echo '{"schemaVersion":1,"id":"first","revision":1,"intent":"review","outcome":"first","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo 'First.' | rellog prepare v2 --notes - --run
+  assert {
+    exit 0
+  }
+  $ echo '{"schemaVersion":1,"id":"second","revision":1,"intent":"review","outcome":"second","releases":{"v2":"included","v3":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ rellog ready v2 --format json
+  assert {
+    exit 5
+    stderr contains "RECORD_DRIFT"
+  }
+  $ echo '{"schemaVersion":1,"id":"additional","revision":1,"intent":"review","outcome":"added","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo 'All.' | rellog amend v2 --notes - --run
+  assert {
+    exit 0
+    not {
+      file <".rellog/records/additional.json"> exists
+    }
+    file <".rellog/releases/v2.json"> contains "additional"
+    file <".rellog/records/second.json"> exists
+    file <".rellog/releases/v2.json"> contains "first"
+    file <".rellog/releases/v2.json"> contains "second"
+  }
+  $ echo 'Second.' | rellog prepare v3 --notes - --keep-records --run
+  assert {
+    exit 0
+    file <".rellog/records/second.json"> exists
+  }
+  $ echo '{"schemaVersion":1,"id":"third","revision":1,"intent":"review","outcome":"third","releases":{"v3":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo 'Second and third.' | rellog amend v3 --notes - --run
+  assert {
+    exit 0
+    file <".rellog/records/third.json"> exists
+  }
+  $ rellog ready v3 && rellog ready v2
+  assert {
+    exit 0
+  }
+  $ echo 'Keep.' | rellog amend v2 --notes - --keep-records --run --format json
+  assert {
+    exit 5
+    stderr contains "RETENTION_CONFLICT"
+  }
+}
+
+case "consumption failure rolls back prepared artifacts" {
+  $ echo '{"schemaVersion":1,"id":"entry","revision":1,"intent":"review","outcome":"new","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ printf '# CHANGELOG\n\n## old\n\nOld.\n' > CHANGELOG.md && cp CHANGELOG.md log.before && cp .rellog/records/entry.json record.before && chmod 555 .rellog/records
+  assert {
+    exit 0
+  }
+  $ status=0; echo 'New.' | rellog prepare v2 --notes - --run --format json || status=$?; chmod 755 .rellog/records; exit "$status"
+  assert {
+    exit 2
+    stderr contains "STORAGE_ERROR"
+    stderr contains "rolledBack"
+    not {
+      file <".rellog/release-notes/v2.md"> exists
+    }
+    not {
+      file <".rellog/releases/v2.json"> exists
+    }
+  }
+  $ cmp log.before CHANGELOG.md && cmp record.before .rellog/records/entry.json
+  assert {
+    exit 0
+  }
+  $ echo 'New.' | rellog prepare v2 --notes - --run && rellog ready v2
+  assert {
+    exit 0
+  }
+}
+
+case "consume an explicitly empty release" {
+  $ echo '{"schemaVersion":1,"id":"docs","revision":1,"intent":"review","outcome":"docs","releases":{"v2":"excluded"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ rellog prepare v2 --run && rellog ready v2
+  assert {
+    exit 0
+    not {
+      file <".rellog/records/docs.json"> exists
+    }
+  }
+  $ rellog amend v2 --run --format json
+  assert {
+    exit 0
+    stdout contains "\"fileChanges\":[]"
+  }
+}

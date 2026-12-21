@@ -27,7 +27,7 @@ func TestReleaseProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 		var p report
-		if e := p.release("v1", "draft", amend); e != nil {
+		if e := p.release("v1", "draft", amend, true); e != nil {
 			t.Fatal(e)
 		}
 		return p
@@ -96,11 +96,11 @@ func TestRollbackFailureReportsActualState(t *testing.T) {
 		{path: "fail", after: []byte("unwritable")},
 	}
 	var p report
-	e := p.apply(files, func(path string, data []byte) error {
+	e := p.apply(files, func(path string, data []byte, mode *os.FileMode) error {
 		if path == "fail" || (path == "old" && string(data) == "before") {
 			return errors.New("simulated filesystem failure")
 		}
-		return replaceFile(path, data)
+		return replaceFileWithMode(path, data, mode)
 	})
 	if e == nil || e.Code != "ROLLBACK_FAILED" || len(p.FileChanges) != 2 || p.FileChanges[0].State != "rollbackFailed" || p.FileChanges[1].State != "rolledBack" {
 		t.Fatalf("diagnostic=%+v changes=%+v", e, p.FileChanges)
@@ -134,7 +134,7 @@ func TestPrepareAndAmendPreservePreamble(t *testing.T) {
 					if err := os.WriteFile("draft", []byte(body), 0600); err != nil {
 						t.Fatal(err)
 					}
-					if e := new(report).release("v2", "draft", body == "revised"); e != nil {
+					if e := new(report).release("v2", "draft", body == "revised", true); e != nil {
 						t.Fatal(e)
 					}
 					note, err := os.ReadFile(".rellog/release-notes/v2.md")
@@ -185,7 +185,7 @@ func TestManagedFilePermissions(t *testing.T) {
 	if err := os.WriteFile("draft", []byte("first"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if e := new(report).release("v2", "draft", false); e != nil {
+	if e := new(report).release("v2", "draft", false, true); e != nil {
 		t.Fatal(e)
 	}
 	paths := []string{recordPath(r.ID), changelog, ".rellog/release-notes/v2.md", ".rellog/releases/v2.json"}
@@ -205,7 +205,7 @@ func TestManagedFilePermissions(t *testing.T) {
 	if err := os.WriteFile("draft", []byte("revised"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if e := new(report).release("v2", "draft", true); e != nil {
+	if e := new(report).release("v2", "draft", true, true); e != nil {
 		t.Fatal(e)
 	}
 	for _, path := range paths {
@@ -225,7 +225,7 @@ func TestReadyRejectsInvalidNoteStructure(t *testing.T) {
 	if err := os.WriteFile("draft", []byte("reviewed"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if e := new(report).release("v2", "draft", false); e != nil {
+	if e := new(report).release("v2", "draft", false, true); e != nil {
 		t.Fatal(e)
 	}
 	metaPath := ".rellog/releases/v2.json"
@@ -251,5 +251,106 @@ func TestReadyRejectsInvalidNoteStructure(t *testing.T) {
 		if e := new(report).ready("v2"); e == nil || e.Code != "RELEASE_DRIFT" {
 			t.Fatalf("invalid note %q: %+v", note, e)
 		}
+	}
+}
+
+// Generate relation graphs and compare actual deletion to an independent
+// reachability oracle. Every record reachable from a retained root survives.
+func TestConsumptionPreservesReachableRecords(t *testing.T) {
+	rng := rand.New(rand.NewPCG(50, 4))
+	for trial := 0; trial < 24; trial++ {
+		t.Run(fmt.Sprintf("graph-%02d", trial), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			const n = 12
+			ids := make([]recordID, n)
+			retained := [n]bool{}
+			reach := [n][n]bool{}
+			for i := range ids {
+				ids[i] = recordID(fmt.Sprintf("rec-%02d", i))
+			}
+			for i := range ids {
+				r := record{SchemaVersion: 1, ID: ids[i], Revision: 1, Intent: "verify", Outcome: "change", Releases: map[releaseID]decision{"v2": "included"}, Relations: map[recordID]relation{}}
+				if i%4 == 0 {
+					r.Releases["v3"] = "pending"
+					retained[i] = true
+				}
+				for j := range ids {
+					if trial%4 != 0 && i != j && rng.IntN(7) == 0 {
+						r.Relations[ids[j]] = "related"
+						reach[i][j] = true
+					}
+				}
+				if _, e := save(r, true, false); e != nil {
+					t.Fatal(e)
+				}
+			}
+			// Compute transitive reachability by matrix closure.
+			for k := range ids {
+				for i := range ids {
+					for j := range ids {
+						reach[i][j] = reach[i][j] || reach[i][k] && reach[k][j]
+					}
+				}
+			}
+			for i := range ids {
+				if i%4 == 0 {
+					for j := range ids {
+						retained[j] = retained[j] || reach[i][j]
+					}
+				}
+			}
+			if err := os.WriteFile("draft", []byte("reviewed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			p := new(report)
+			if e := p.release("v2", "draft", false, false); e != nil {
+				t.Fatal(e)
+			}
+			for i, id := range ids {
+				_, err := os.Stat(recordPath(id))
+				if retained[i] && err != nil || !retained[i] && !os.IsNotExist(err) {
+					t.Fatalf("%s: retained=%t, stat=%v", id, retained[i], err)
+				}
+			}
+			if e := new(report).ready("v2"); e != nil {
+				t.Fatal(e)
+			}
+			if e := new(report).release("v2", "draft", true, false); e != nil {
+				t.Fatal(e)
+			}
+		})
+	}
+}
+
+func TestRollbackRestoresDeletedRecordsAndPermissions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("record.json", []byte("record"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod("record.json", 0640); err != nil {
+		t.Fatal(err)
+	}
+	deleted := artifact{path: "record.json"}
+	if e := deleted.read(); e != nil {
+		t.Fatal(e)
+	}
+	files := []artifact{deleted, {path: "fail", after: []byte("cannot write")}}
+	var p report
+	e := p.apply(files, func(path string, data []byte, mode *os.FileMode) error {
+		if path == "fail" {
+			return errors.New("simulated failure")
+		}
+		return replaceFileWithMode(path, data, mode)
+	})
+	if e == nil || e.Code != "STORAGE_ERROR" || len(p.FileChanges) != 1 || p.FileChanges[0].Action != "delete" || p.FileChanges[0].State != "rolledBack" {
+		t.Fatalf("diagnostic=%+v changes=%+v", e, p.FileChanges)
+	}
+	got, err := os.ReadFile("record.json")
+	if err != nil || string(got) != "record" {
+		t.Fatalf("%q %v", got, err)
+	}
+	info, err := os.Stat("record.json")
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
+		t.Fatalf("permissions: %v %v", info, err)
 	}
 }

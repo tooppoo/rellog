@@ -7,23 +7,28 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
 type releaseEntry struct {
-	ID       recordID `json:"id"`
-	Decision decision `json:"decision"`
-	SHA256   string   `json:"sha256"`
+	ID          recordID `json:"id"`
+	Decision    decision `json:"decision"`
+	SHA256      string   `json:"sha256"`
+	Consumed    bool     `json:"consumed,omitzero"`
+	HadEvidence bool     `json:"hadEvidence,omitzero"`
 }
 
 type manifest struct {
-	SchemaVersion int            `json:"schemaVersion"`
-	Release       releaseID      `json:"release"`
-	Records       []releaseEntry `json:"records"`
-	NoteSHA256    string         `json:"noteSHA256"`
+	SchemaVersion int             `json:"schemaVersion"`
+	Release       releaseID       `json:"release"`
+	Records       []releaseEntry  `json:"records"`
+	NoteSHA256    string          `json:"noteSHA256"`
+	Retention     retentionPolicy `json:"retention,omitempty"`
 }
 
 type releaseResult struct {
@@ -66,38 +71,44 @@ func (s selection) validateRelations() *diagnostic {
 	return nil
 }
 
-func releaseSelection(s selection) (releaseResult, *diagnostic) {
-	result := releaseResult{Manifest: manifest{SchemaVersion: 1, Release: s.Release}}
-	if len(s.Records) == 0 {
-		return result, releaseConflict("UNRECORDED", directory, "Assign records to the requested release before preparing it.")
-	}
+// Previously consumed entries are the retained release baseline. Live entries
+// override them when a record has been restored into this release's scope.
+func releaseSelection(s selection, prior manifest) (releaseResult, *diagnostic) {
+	result := releaseResult{Manifest: manifest{SchemaVersion: 1, Release: s.Release, Retention: prior.policy()}}
 	if e := s.validateRelations(); e != nil {
 		return result, e
+	}
+	entries := map[recordID]releaseEntry{}
+	evidence := map[recordID]bool{}
+	for _, entry := range prior.Records {
+		if entry.Consumed {
+			entries[entry.ID] = entry
+			evidence[entry.ID] = entry.HadEvidence
+		}
 	}
 	for _, r := range s.Records {
 		d := r.Releases[s.Release]
 		if d == "pending" {
 			return result, releaseConflict("PENDING", recordPath(r.ID), "Decide whether to include or exclude this record.")
 		}
-		if len(r.Evidence) == 0 {
-			result.WithoutEvidence = append(result.WithoutEvidence, r.ID)
-		} else {
-			result.UnverifiedEvidence = append(result.UnverifiedEvidence, r.ID)
-		}
-		// A revision bump from assigning a different release must not invalidate this one.
+		evidence[r.ID] = len(r.Evidence) > 0
+		// Other release assignments and revision bumps do not change this release.
 		r.Revision = 0
 		r.Releases = map[releaseID]decision{s.Release: d}
-		result.Manifest.Records = append(result.Manifest.Records, releaseEntry{r.ID, d, digest(encodeRecord(r))})
+		entries[r.ID] = releaseEntry{ID: r.ID, Decision: d, SHA256: digest(encodeRecord(r))}
+	}
+	if len(entries) == 0 {
+		return result, releaseConflict("UNRECORDED", directory, "Assign records to the requested release before preparing it.")
+	}
+	for _, id := range slices.Sorted(maps.Keys(entries)) {
+		result.Manifest.Records = append(result.Manifest.Records, entries[id])
+		if evidence[id] {
+			result.UnverifiedEvidence = append(result.UnverifiedEvidence, id)
+		} else {
+			result.WithoutEvidence = append(result.WithoutEvidence, id)
+		}
 	}
 	return result, nil
-}
-
-func newRelease(s selection, notes []byte, source string) (releaseResult, *diagnostic) {
-	result, e := releaseSelection(s)
-	if e != nil {
-		return result, e
-	}
-	return result.withNote(notes, source)
 }
 
 func (result releaseResult) withNote(notes []byte, source string) (releaseResult, *diagnostic) {
@@ -284,8 +295,14 @@ func parseManifest(data []byte, id releaseID, note []byte) (manifest, bool) {
 	if json.Unmarshal(data, &m, json.RejectUnknownMembers(true)) != nil || m.SchemaVersion != 1 || m.Release != id || len(m.Records) == 0 || m.NoteSHA256 != digest([]byte(normalizeLF(string(note)))) {
 		return m, false
 	}
+	if m.Retention != "" && m.Retention != consumeRecords && m.Retention != keepRecords {
+		return m, false
+	}
 	var previous recordID
 	for _, entry := range m.Records {
+		if (entry.Consumed && m.policy() != consumeRecords) || (entry.HadEvidence && !entry.Consumed) {
+			return m, false
+		}
 		if !identifier.MatchString(string(entry.ID)) || entry.ID <= previous || (entry.Decision != "included" && entry.Decision != "excluded") || !validDigest(entry.SHA256) {
 			return m, false
 		}
@@ -334,12 +351,7 @@ func (a releaseArtifacts) validate(id releaseID) (manifest, *diagnostic) {
 	return stored, nil
 }
 
-func (r releaseResult) plan(amend bool) ([]artifact, *diagnostic) {
-	id := r.Manifest.Release
-	a, e := readRelease(id)
-	if e != nil {
-		return nil, e
-	}
+func (r releaseResult) plan(a releaseArtifacts, amend bool) ([]artifact, *diagnostic) {
 	note, meta, log, positions := a.note, a.meta, a.log, a.positions
 	note.after = []byte(r.Note)
 	data, err := json.Marshal(r.Manifest, json.Deterministic(true), jsontext.WithIndent("  "))
@@ -349,9 +361,6 @@ func (r releaseResult) plan(amend bool) ([]artifact, *diagnostic) {
 	meta.after = append(data, '\n')
 	old := string(log.before)
 	if amend {
-		if _, e := a.validate(id); e != nil {
-			return nil, e
-		}
 		priorNote := normalizeLF(string(note.before))
 		priorSection := old[positions.start:positions.end]
 		if r.Note == priorNote {
@@ -368,9 +377,6 @@ func (r releaseResult) plan(amend bool) ([]artifact, *diagnostic) {
 			meta.after = meta.before
 		}
 	} else {
-		if note.before != nil || meta.before != nil || positions.start >= 0 {
-			return nil, releaseConflict("RELEASE_EXISTS", note.path, "Use amend for an existing managed release or choose a new ID.")
-		}
 		log.after = []byte(insertNote(old, positions.first, r.Note))
 	}
 

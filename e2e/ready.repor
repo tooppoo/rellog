@@ -7,7 +7,7 @@ case "ready is read only and checks just the selected release" {
   assert {
     exit 0
   }
-  $ echo 'Offline preview.' | rellog prepare cli/v2 --notes - --run
+  $ echo 'Offline preview.' | rellog prepare cli/v2 --keep-records --notes - --run
   assert {
     exit 0
   }
@@ -50,7 +50,7 @@ case "changing the record set or its content requires an amendment" {
   assert {
     exit 0
   }
-  $ echo 'Offline.' | rellog prepare v2 --notes - --run
+  $ echo 'Offline.' | rellog prepare v2 --keep-records --notes - --run
   assert {
     exit 0
   }
@@ -114,7 +114,7 @@ case "empty explicitly excluded release is ready and unknown scope is rejected" 
   assert {
     exit 0
   }
-  $ rellog prepare v2 --run && rellog ready v2 --format json
+  $ rellog prepare v2 --keep-records --run && rellog ready v2 --format json
   assert {
     exit 0
     stdout contains "\"ready\":true"
@@ -127,7 +127,7 @@ case "note manifest and CHANGELOG must agree" {
   assert {
     exit 0
   }
-  $ echo 'Original.' | rellog prepare v2 --notes - --run
+  $ echo 'Original.' | rellog prepare v2 --keep-records --notes - --run
   assert {
     exit 0
   }
@@ -197,7 +197,7 @@ case "ready rejects active or abandoned writes and unsafe inputs" {
   assert {
     exit 0
   }
-  $ rellog prepare v2 --run && mkdir .rellog/write.lock
+  $ rellog prepare v2 --keep-records --run && mkdir .rellog/write.lock
   assert {
     exit 0
   }
@@ -243,7 +243,7 @@ case "ready revalidates record relations and the store" {
   assert {
     exit 0
   }
-  $ echo 'Old.' | rellog prepare v2 --notes - --run
+  $ echo 'Old.' | rellog prepare v2 --keep-records --notes - --run
   assert {
     exit 0
   }
