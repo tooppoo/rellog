@@ -10,13 +10,23 @@
 
 rellog keeps the purpose, result and supporting evidence of a change together while the context is still available. A person or an AI agent can record the final outcome once across several commits or pull requests. At release time, the same CLI supplies a deterministic set of records for review and writing.
 
-## Try it
+## Install
 
-This branch introduces a **breaking CLI change** for [Phase 1 of #50](https://github.com/tooppoo/rellog/issues/50). Build with Go 1.27 and run from the project root. No initialization, Git metadata, interactive input or AI runtime is required.
+[v0.2.0](https://github.com/tooppoo/rellog/releases/tag/v0.2.0) is the first release of the change-record workflow. Download a prebuilt binary for macOS, Linux or Windows from the release page, or install on macOS or Linux with:
 
 ```sh
-go build -o bin/rellog ./cmd/rellog
-bin/rellog record create - <<'JSON'
+curl -fsSL https://raw.githubusercontent.com/tooppoo/rellog/v0.2.0/install.sh | sh -s -- --version v0.2.0
+rellog --version
+```
+
+See the [installation instructions](docs/installation.md) for other installation options. Building from source requires Go 1.27.5 or newer.
+
+## Record a change
+
+Run the following commands in a new example project directory with `rellog` on PATH. No initialization, Git metadata, interactive input or AI runtime is required.
+
+```sh
+rellog record create - <<'JSON'
 {
   "schemaVersion": 1,
   "id": "offline-preview",
@@ -28,14 +38,14 @@ bin/rellog record create - <<'JSON'
   "releases": {"cli/v2": "included"}
 }
 JSON
-bin/rellog record validate
-bin/rellog record list --source issue:42
-bin/rellog record export cli/v2 --format json
+rellog record validate
+rellog record list --source issue:42
+rellog record export cli/v2 --format json
 ```
 
 Use `issue:42`, `pr:61` or `commit:<ID>` in `sources` to connect related work. A lookup returns every record with that exact reference.
 
-Review and commit `.rellog/records/offline-preview.json` alongside the change. To revise it, edit a separate copy, increment `revision` and run `bin/rellog record update FILE`. See the [record and CLI contract](docs/records.md) and [JSON Schema](schema/record.schema.json).
+Review and commit `.rellog/records/offline-preview.json` alongside the change. To revise it, edit a separate copy, increment `revision` and run `rellog record update FILE`. Record decisions are `pending`, `included` or `excluded` for each release ID. Resolve pending decisions before preparation. See the [record and CLI contract](docs/records.md) and [JSON Schema](schema/record.schema.json).
 
 ## Prepare a release
 
@@ -43,20 +53,29 @@ Write the user-facing Markdown body from the included outcomes. Review the decis
 
 ```sh
 printf 'Preview release notes offline.\n' > notes.md
-bin/rellog prepare cli/v2 --notes notes.md
-bin/rellog prepare cli/v2 --notes notes.md --run
-bin/rellog ready cli/v2
+rellog prepare cli/v2 --notes notes.md
+rellog prepare cli/v2 --notes notes.md --run
+rellog ready cli/v2
 ```
 
-The first command taking a release ID previews the note and planned files. The second writes the note, CHANGELOG and a manifest describing the selected records, then consumes eligible records. Pass `--keep-records` to preserve the full records for later use. Use `amend` with a full replacement body for revisions. `ready` checks the prepared artifacts against the current release scope without writing files. See the [release contract](docs/releases.md) and `rellog prepare --help`.
+Preparation previews the note and planned file changes by default. Add `--run` to write the following artifacts:
+
+- `.rellog/release-notes/cli/v2.md`
+- `CHANGELOG.md`
+- `.rellog/releases/cli/v2.json` (record decisions and content hashes)
+
+Successful preparation consumes eligible records by default. Commit reviewed records before preparing if you need their full contents in Git history. Pass `--keep-records` to prepare to retain all selected records. Records needed by other releases or retained relationships also remain available.
+
+Use `amend` with a full replacement Markdown body for revisions. Amendment inherits the release's retention policy. `ready` checks the prepared artifacts and current record scope without modifying files. Missing or unverified evidence is reported for review. Publication and approval are handled by the project's release process.
+
+All operational commands support `--format json` for automation. Run `rellog --help`, `rellog record create --help` and `rellog prepare --help` for command examples and schemas. See the [release contract](docs/releases.md) for details.
 
 ## Agent skill and runnable example
 
-The [rellog skill](skills/rellog/SKILL.md) guides an agent through recording an outcome, updating a related record and drafting Markdown from a release export. Use a build that supports `record list --source`. To try it from this checkout without writing to your project's record store, run the following with a POSIX shell and `mktemp`.
+The [rellog skill](skills/rellog/SKILL.md) guides an agent through recording an outcome, updating a related record and drafting Markdown from a release export. With v0.2.0 on PATH, try the following from a checkout of this repository using a POSIX shell and `mktemp`. The example uses an isolated temporary record store.
 
 ```sh
-go build -o bin/rellog ./cmd/rellog
-PATH="$PWD/bin:$PATH" sh skills/rellog/scripts/example.sh
+sh skills/rellog/scripts/example.sh
 ```
 
 The example prints progress on stderr and a single JSON export on stdout. Ask the agent to draft notes for `cli/v2` from that export and list open decisions separately. Compare the result with the sample draft in the skill.
@@ -92,7 +111,7 @@ Neither enozunu nor an AI runtime is required to run the example or use the CLI.
 
 ## Upgrading
 
-The new binary uses change records and supports preparing and amending managed release notes while retaining historical Markdown, CHANGELOG sections, config and pending entries. Keep [v0.1.4](https://github.com/tooppoo/rellog/releases/tag/v0.1.4) for the existing entry workflow. The new readiness check requires a managed manifest. See [migration and retention](docs/records.md#migration-and-retention) before upgrading. [Installation instructions](docs/installation.md) target published builds.
+v0.2.0 replaces the entry-based workflow with change records. Existing release notes, CHANGELOG sections, configuration and pending entries are preserved without automatic conversion. Finish pending entry-based releases using [v0.1.4](https://github.com/tooppoo/rellog/releases/tag/v0.1.4), or manually create and review equivalent change records before switching. The v0.2.0 readiness check requires a managed manifest. See [migration and retention](docs/records.md#migration-and-retention) before upgrading.
 
 ## Development
 
