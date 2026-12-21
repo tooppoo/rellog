@@ -20,7 +20,7 @@
     {
       "id": "development-tooling",
       "decision": "excluded",
-      "sha256": "fd5f28f0754f55d439f676fdf3d102d2b7ae545c84a4015429ea6741b9aa891e"
+      "sha256": "3588eeaffb7fabe1cc2223220a7e1e88d3c1423c5b714b5c3b56dc1ed63d48a6"
     },
     {
       "id": "record-retention",

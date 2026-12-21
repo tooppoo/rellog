@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "development-tooling",
-  "revision": 1,
+  "revision": 2,
   "intent": "Support reproducible development and verify the new CLI at its actual command boundary.",
-  "outcome": "Development tooling and dependency pins were updated. The txtar harness was replaced by reportage with combined coverage and snapshot smoke tests; repository agent tooling was refreshed. These are internal maintenance changes.",
+  "outcome": "Development tooling and dependency pins were updated. The txtar harness was replaced by reportage with combined coverage and snapshot smoke tests; repository agent tooling was refreshed. These are internal maintenance changes. Enozunu 0.8.0 now inherits the shared manifest, with local development Skill selection layered on the base.",
   "sources": [
     "pr:47",
     "pr:48",
@@ -14,7 +14,8 @@
     "pr:61",
     "pr:64",
     "pr:66",
-    "pr:68"
+    "pr:68",
+    "pr:62"
   ],
   "evidence": [
     "https://github.com/tooppoo/rellog/actions/runs/50709519143/job/156476591136",
