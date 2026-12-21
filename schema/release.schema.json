@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "rellog release manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "release", "records", "noteSHA256"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "release": {"type": "string", "minLength": 1, "description": "Explicit release ID, validated as a safe relative path by the CLI."},
+    "records": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Entries sorted by unique record ID. Hashes cover the release-specific record content.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "decision", "sha256"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$"},
+          "decision": {"enum": ["included", "excluded"]},
+          "sha256": {"$ref": "#/$defs/digest"}
+        }
+      }
+    },
+    "noteSHA256": {"$ref": "#/$defs/digest", "description": "SHA-256 of release note bytes after CRLF-to-LF normalization."}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

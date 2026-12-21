@@ -102,6 +102,9 @@ jobs:
           echo '{"schemaVersion":1,"id":"smoke","revision":1,"intent":"Verify installation","outcome":"CLI runs","releases":{"v1":"included"}}' | rellog record create -
           rellog record validate
           rellog record export v1 --format json
+          echo 'CLI runs.' | rellog prepare v1 --notes -
+          echo 'CLI runs.' | rellog prepare v1 --notes - --run
+          echo 'CLI installed.' | rellog amend v1 --notes - --run
 
   smoke-test-windows:
     needs: snapshot
@@ -161,3 +164,6 @@ jobs:
           echo '{"schemaVersion":1,"id":"smoke","revision":1,"intent":"Verify installation","outcome":"CLI runs","releases":{"v1":"included"}}' | rellog record create -
           rellog record validate
           rellog record export v1 --format json
+          echo 'CLI runs.' | rellog prepare v1 --notes -
+          echo 'CLI runs.' | rellog prepare v1 --notes - --run
+          echo 'CLI installed.' | rellog amend v1 --notes - --run

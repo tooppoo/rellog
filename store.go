@@ -15,7 +15,7 @@ const directory = ".rellog/records"
 
 func recordPath(id recordID) string { return filepath.Join(directory, string(id)+".json") }
 
-func readRecord(path string) (record, *diagnostic) {
+func readInput(path string) ([]byte, *diagnostic) {
 	var data []byte
 	var err error
 	if path == "-" {
@@ -23,12 +23,20 @@ func readRecord(path string) (record, *diagnostic) {
 	} else {
 		info, statErr := os.Lstat(path)
 		if statErr != nil || !info.Mode().IsRegular() {
-			return record{}, ioFailure(path)
+			return nil, ioFailure(path)
 		}
 		data, err = os.ReadFile(path)
 	}
 	if err != nil {
-		return record{}, ioFailure(path)
+		return nil, ioFailure(path)
+	}
+	return data, nil
+}
+
+func readRecord(path string) (record, *diagnostic) {
+	data, e := readInput(path)
+	if e != nil {
+		return record{}, e
 	}
 	r, field := parseRecord(data)
 	if field != "" {
@@ -82,8 +90,7 @@ func encodeRecord(r record) []byte {
 	return append(data, '\n')
 }
 
-// Plan twice so a concurrent writer cannot invalidate the revision check
-// between validation and acquisition of the exclusive staging file.
+// Plan again under the project write lock before applying a change.
 func plan(r record, create bool) (string, *diagnostic) {
 	path := recordPath(r.ID)
 	_, err := os.Lstat(path)
@@ -126,26 +133,18 @@ func save(r record, create, dry bool) (string, *diagnostic) {
 	if os.MkdirAll(directory, 0755) != nil {
 		return "", ioFailure(directory)
 	}
-	path := recordPath(r.ID)
-	stage := path + ".tmp"
-	f, err := os.OpenFile(stage, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if errors.Is(err, os.ErrExist) {
-		return "", conflict(stage, "WRITE_BUSY", "Retry after the writer finishes. Remove a stale staging file only after checking for active writers.")
+	unlock, problem := lockStore()
+	if problem != nil {
+		return "", problem
 	}
-	if err != nil {
-		return "", ioFailure(stage)
-	}
-	defer func() { _ = os.Remove(stage) }()
-	_, err = f.Write(encodeRecord(r))
-	if f.Close() != nil || err != nil {
-		return "", ioFailure(stage)
-	}
+	defer unlock()
 	action, e = plan(r, create)
 	if e != nil || action == "" {
-		return "", e
+		return action, e
 	}
-	if os.Rename(stage, path) != nil {
-		return "", ioFailure(path)
+	path := recordPath(r.ID)
+	if err := replaceFile(path, encodeRecord(r)); err != nil {
+		return "", writeFailure(path, err)
 	}
 	return action, nil
 }

@@ -48,7 +48,7 @@ jobs:
       # remove the version header, because GoReleaser will add it automatically.
       - name: create release note file as input
         run: |
-          sed '/^## /d' .rellog/release-notes/${{ github.ref_name }}.md \
+          sed '1{/^## /d;}' .rellog/release-notes/${{ github.ref_name }}.md \
             > "${{ runner.temp }}/release-notes.md"
 
       - name: Run GoReleaser
