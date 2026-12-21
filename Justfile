@@ -53,8 +53,8 @@ coverage:
     @bash scripts/test/coverage.sh
 
 [group('release')]
-release-tag version:
-    rellog ready {{ version }}
+release-tag version: build
+    ./bin/rellog ready "{{ version }}"
 
     git tag -a {{ version }} -m "rellog {{ version }}"
 

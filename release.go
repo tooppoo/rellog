@@ -53,7 +53,7 @@ func validReleasePath(id releaseID) bool {
 }
 
 func releaseConflict(code, path, recovery string) *diagnostic {
-	return &diagnostic{code, "conflict", "Release cannot be written.", true, recovery, nil, path, ""}
+	return &diagnostic{code, "conflict", "Release state does not satisfy the requested operation.", true, recovery, nil, path, ""}
 }
 
 func (s selection) validateRelations() *diagnostic {
@@ -66,7 +66,7 @@ func (s selection) validateRelations() *diagnostic {
 	return nil
 }
 
-func newRelease(s selection, notes []byte, source string) (releaseResult, *diagnostic) {
+func releaseSelection(s selection) (releaseResult, *diagnostic) {
 	result := releaseResult{Manifest: manifest{SchemaVersion: 1, Release: s.Release}}
 	if len(s.Records) == 0 {
 		return result, releaseConflict("UNRECORDED", directory, "Assign records to the requested release before preparing it.")
@@ -74,14 +74,10 @@ func newRelease(s selection, notes []byte, source string) (releaseResult, *diagn
 	if e := s.validateRelations(); e != nil {
 		return result, e
 	}
-	included := false
 	for _, r := range s.Records {
 		d := r.Releases[s.Release]
 		if d == "pending" {
 			return result, releaseConflict("PENDING", recordPath(r.ID), "Decide whether to include or exclude this record.")
-		}
-		if d == "included" {
-			included = true
 		}
 		if len(r.Evidence) == 0 {
 			result.WithoutEvidence = append(result.WithoutEvidence, r.ID)
@@ -93,11 +89,27 @@ func newRelease(s selection, notes []byte, source string) (releaseResult, *diagn
 		r.Releases = map[releaseID]decision{s.Release: d}
 		result.Manifest.Records = append(result.Manifest.Records, releaseEntry{r.ID, d, digest(encodeRecord(r))})
 	}
+	return result, nil
+}
+
+func newRelease(s selection, notes []byte, source string) (releaseResult, *diagnostic) {
+	result, e := releaseSelection(s)
+	if e != nil {
+		return result, e
+	}
+	return result.withNote(notes, source)
+}
+
+func (result releaseResult) withNote(notes []byte, source string) (releaseResult, *diagnostic) {
+	included := false
+	for _, entry := range result.Manifest.Records {
+		included = included || entry.Decision == "included"
+	}
 	body := strings.Trim(normalizeLF(strings.TrimPrefix(string(notes), "\ufeff")), "\n")
 	if !utf8.Valid(notes) || strings.ContainsAny(body, "\x00\r") || strings.TrimSpace(body) == "" && included || !included && strings.TrimSpace(body) != "" {
 		return result, badNotes(source)
 	}
-	result.Note = "## " + string(s.Release) + "\n"
+	result.Note = "## " + string(result.Manifest.Release) + "\n"
 	if included {
 		for line := range strings.SplitSeq(body, "\n") {
 			if strings.Contains(line, "<!-- rellog:") {
@@ -267,29 +279,68 @@ func validDigest(value string) bool {
 	return err == nil
 }
 
-func parseManifest(data []byte, id releaseID, note []byte) bool {
+func parseManifest(data []byte, id releaseID, note []byte) (manifest, bool) {
 	var m manifest
 	if json.Unmarshal(data, &m, json.RejectUnknownMembers(true)) != nil || m.SchemaVersion != 1 || m.Release != id || len(m.Records) == 0 || m.NoteSHA256 != digest([]byte(normalizeLF(string(note)))) {
-		return false
+		return m, false
 	}
 	var previous recordID
 	for _, entry := range m.Records {
 		if !identifier.MatchString(string(entry.ID)) || entry.ID <= previous || (entry.Decision != "included" && entry.Decision != "excluded") || !validDigest(entry.SHA256) {
-			return false
+			return m, false
 		}
 		previous = entry.ID
 	}
-	return true
+	return m, true
+}
+
+type releaseArtifacts struct {
+	note, meta, log artifact
+	positions       changelogSections
+}
+
+func readRelease(id releaseID) (releaseArtifacts, *diagnostic) {
+	a := releaseArtifacts{
+		note: artifact{path: filepath.Join(".rellog", "release-notes", string(id)+".md")},
+		meta: artifact{path: filepath.Join(".rellog", "releases", string(id)+".json")},
+		log:  artifact{path: changelog},
+	}
+	for _, file := range []*artifact{&a.note, &a.meta, &a.log} {
+		if e := file.read(); e != nil {
+			return a, e
+		}
+	}
+	var e *diagnostic
+	a.positions, e = section(string(a.log.before), id)
+	return a, e
+}
+
+func (a releaseArtifacts) validate(id releaseID) (manifest, *diagnostic) {
+	var stored manifest
+	for _, file := range []artifact{a.note, a.meta, a.log} {
+		if file.before == nil || (file.path == changelog && a.positions.start < 0) {
+			return stored, releaseConflict("RELEASE_MISSING", file.path, "Prepare the release or restore its missing managed artifacts from version control.")
+		}
+	}
+	stored, ok := parseManifest(a.meta.before, id, a.note.before)
+	if !ok {
+		return stored, drift(a.meta.path)
+	}
+	priorNote := normalizeLF(string(a.note.before))
+	priorSection := normalizeLF(string(a.log.before[a.positions.start:a.positions.end]))
+	if !strings.HasPrefix(priorNote, "## "+string(id)+"\n") || !strings.HasPrefix(priorSection, priorNote) || strings.Trim(priorSection[len(priorNote):], "\n") != "" {
+		return stored, drift(changelog)
+	}
+	return stored, nil
 }
 
 func (r releaseResult) plan(amend bool) ([]artifact, *diagnostic) {
 	id := r.Manifest.Release
-	note, meta, log := artifact{path: filepath.Join(".rellog", "release-notes", string(id)+".md")}, artifact{path: filepath.Join(".rellog", "releases", string(id)+".json")}, artifact{path: changelog}
-	for _, a := range []*artifact{&note, &meta, &log} {
-		if e := a.read(); e != nil {
-			return nil, e
-		}
+	a, e := readRelease(id)
+	if e != nil {
+		return nil, e
 	}
+	note, meta, log, positions := a.note, a.meta, a.log, a.positions
 	note.after = []byte(r.Note)
 	data, err := json.Marshal(r.Manifest, json.Deterministic(true), jsontext.WithIndent("  "))
 	if err != nil {
@@ -297,23 +348,12 @@ func (r releaseResult) plan(amend bool) ([]artifact, *diagnostic) {
 	}
 	meta.after = append(data, '\n')
 	old := string(log.before)
-	positions, e := section(old, id)
-	if e != nil {
-		return nil, e
-	}
 	if amend {
-		if note.before == nil || meta.before == nil || positions.start < 0 {
-			return nil, releaseConflict("RELEASE_MISSING", note.path, "Amend only a complete release created with prepare. Restore missing files first.")
-		}
-		if !parseManifest(meta.before, id, note.before) {
-			return nil, drift(meta.path)
+		if _, e := a.validate(id); e != nil {
+			return nil, e
 		}
 		priorNote := normalizeLF(string(note.before))
 		priorSection := old[positions.start:positions.end]
-		canonicalSection := normalizeLF(priorSection)
-		if !strings.HasPrefix(priorNote, "## "+string(id)+"\n") || !strings.HasPrefix(canonicalSection, priorNote) || strings.Trim(canonicalSection[len(priorNote):], "\n") != "" {
-			return nil, drift(changelog)
-		}
 		if r.Note == priorNote {
 			note.after = note.before
 			log.after = log.before

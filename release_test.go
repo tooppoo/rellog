@@ -54,7 +54,18 @@ func TestReleaseProjection(t *testing.T) {
 			r.Outcome = fmt.Sprintf("result %d", i)
 		}
 		saveRecord(false)
+		problem := new(report).ready("v1")
+		if changed {
+			if problem == nil || problem.Code != "RECORD_DRIFT" {
+				t.Fatalf("step %d: expected record drift, got %+v", i, problem)
+			}
+		} else if problem != nil {
+			t.Fatalf("step %d: unrelated release changed readiness: %+v", i, problem)
+		}
 		p := prepare(true)
+		if problem := new(report).ready("v1"); problem != nil {
+			t.Fatalf("step %d: amendment did not restore readiness: %+v", i, problem)
+		}
 		current := read(metaPath)
 		if changed {
 			if bytes.Equal(meta, current) || len(p.FileChanges) != 1 || p.FileChanges[0].Path != metaPath {
@@ -200,6 +211,45 @@ func TestManagedFilePermissions(t *testing.T) {
 	for _, path := range paths {
 		if mode(path) != 0660 {
 			t.Fatalf("%s mode %o, want 0660", path, mode(path))
+		}
+	}
+}
+
+// An internally consistent hash cannot make an invalid note shape ready.
+func TestReadyRejectsInvalidNoteStructure(t *testing.T) {
+	t.Chdir(t.TempDir())
+	r := record{SchemaVersion: 1, ID: "change", Revision: 1, Intent: "review", Outcome: "new", Releases: map[releaseID]decision{"v2": "included"}}
+	if _, e := save(r, true, false); e != nil {
+		t.Fatal(e)
+	}
+	if err := os.WriteFile("draft", []byte("reviewed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if e := new(report).release("v2", "draft", false); e != nil {
+		t.Fatal(e)
+	}
+	metaPath := ".rellog/releases/v2.json"
+	data, err := os.ReadFile(metaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, note := range []string{"## v2\n", "## v2\n\nUnmarked text\n", "## v2\n\n<!-- rellog:body:start -->\n \n<!-- rellog:body:end -->\n"} {
+		m.NoteSHA256 = digest([]byte(note))
+		meta, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for path, body := range map[string][]byte{metaPath: meta, ".rellog/release-notes/v2.md": []byte(note), changelog: []byte(note)} {
+			if err := os.WriteFile(path, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if e := new(report).ready("v2"); e == nil || e.Code != "RELEASE_DRIFT" {
+			t.Fatalf("invalid note %q: %+v", note, e)
 		}
 	}
 }
