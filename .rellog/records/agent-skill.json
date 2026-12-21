@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "agent-skill",
+  "revision": 1,
+  "intent": "Let AI agents preserve change context and draft release notes from the selected records.",
+  "outcome": "A first-party rellog Skill and isolated runnable example guide recording, reviewing and drafting. The Skill supports manual or enozunu placement. CLI help includes the record schema and a dry-run example.",
+  "sources": [
+    "issue:50",
+    "pr:65"
+  ],
+  "evidence": [
+    "https://github.com/tooppoo/rellog/actions/runs/50709519143/job/156476591136",
+    "https://github.com/tooppoo/rellog/actions/runs/50709519102/job/156476590436"
+  ],
+  "relations": {
+    "change-records": "extends",
+    "source-lookup": "related"
+  },
+  "releases": {
+    "v0.2.0": "included"
+  }
+}

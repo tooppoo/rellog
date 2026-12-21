@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "development-tooling",
+  "revision": 1,
+  "intent": "Support reproducible development and verify the new CLI at its actual command boundary.",
+  "outcome": "Development tooling and dependency pins were updated. The txtar harness was replaced by reportage with combined coverage and snapshot smoke tests; repository agent tooling was refreshed. These are internal maintenance changes.",
+  "sources": [
+    "pr:47",
+    "pr:48",
+    "pr:49",
+    "pr:58",
+    "pr:59",
+    "pr:60",
+    "pr:61",
+    "pr:64",
+    "pr:66",
+    "pr:68"
+  ],
+  "evidence": [
+    "https://github.com/tooppoo/rellog/actions/runs/50709519143/job/156476591136",
+    "https://github.com/tooppoo/rellog/actions/runs/50709519102/job/156476590436"
+  ],
+  "releases": {
+    "v0.2.0": "excluded"
+  }
+}

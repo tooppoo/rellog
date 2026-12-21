@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "release-preparation",
+  "revision": 1,
+  "intent": "Prepare and revise a release note from explicit decisions while retaining the original change history.",
+  "outcome": "prepare and amend accept user- or AI-written Markdown through --notes, preview by default, and write the note, CHANGELOG and release manifest with --run. They reject missing scope, pending decisions and relation conflicts; explicitly excluded scopes may be empty. They preserve prior notes and preambles, detect artifact drift, react to write contention and attempt rollback on write errors. CRLF conversion is supported. New managed files use read/write mode 0666 filtered by umask; existing permissions are preserved.",
+  "sources": [
+    "issue:50",
+    "pr:66"
+  ],
+  "evidence": [
+    "https://github.com/tooppoo/rellog/actions/runs/50709519143/job/156476591136",
+    "https://github.com/tooppoo/rellog/actions/runs/50709519102/job/156476590436"
+  ],
+  "relations": {
+    "change-records": "extends"
+  },
+  "releases": {
+    "v0.2.0": "included"
+  }
+}
