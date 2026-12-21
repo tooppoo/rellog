@@ -30,7 +30,7 @@ This release redesigns rellog around persistent change records. Capture the inte
 
 ### Build requirements
 
-Building from source now requires Go 1.27.5 or newer. Runtime dependencies have been reduced.
+Building from source now requires Go 1.27.5 or newer. Runtime dependencies have been reduced. Published binaries report their packaged version through `--version`.
 
 See the project README and `rellog --help` for the new workflow.
 <!-- rellog:body:end -->

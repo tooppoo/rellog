@@ -79,6 +79,10 @@ jobs:
           archive="$(find dist -maxdepth 1 -type f -name "rellog_*_${{ matrix.os }}_${{ matrix.arch }}.tar.gz" | head -n 1)"
           test -n "$archive"
           tar -xzf "$archive" -C out
+          name="$(basename "$archive")"
+          version="${name#rellog_v}"
+          version="${version%_${{ matrix.os }}_${{ matrix.arch }}.tar.gz}"
+          test "$(out/rellog --version)" = "rellog version $version"
           ls -la out
 
       - name: Smoke test CLI
@@ -134,6 +138,11 @@ jobs:
             throw "Expected exactly one archive, found $($archives.Count)"
           }
           Expand-Archive $archives[0].FullName -DestinationPath out
+          $version = $archives[0].Name -replace '^rellog_v', '' -replace '_Windows_${{ matrix.arch }}\.zip$', ''
+          $actual = & (Join-Path "out" "rellog.exe") --version
+          if ($actual -ne "rellog version $version") {
+            throw "Expected version $version, got $actual"
+          }
           Get-ChildItem out
       - name: Smoke test
         shell: pwsh
