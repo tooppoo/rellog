@@ -99,12 +99,13 @@ jobs:
           tmp="$(mktemp -d)"
           cd "$tmp"
 
-          rellog init
-          rellog add --kind added --target app --body "Smoke Test"
-          rellog status
-          rellog prepare v1.0.0
-          rellog prepare --run v1.0.0
-          rellog ready v1.0.0
+          echo '{"schemaVersion":1,"id":"smoke","revision":1,"intent":"Verify installation","outcome":"CLI runs","releases":{"v1":"included"}}' | rellog record create -
+          rellog record validate
+          rellog record export v1 --format json
+          echo 'CLI runs.' | rellog prepare v1 --notes -
+          echo 'CLI runs.' | rellog prepare v1 --notes - --run
+          echo 'CLI installed.' | rellog amend v1 --notes - --run
+          rellog ready v1 --format json
 
   smoke-test-windows:
     needs: snapshot
@@ -161,9 +162,10 @@ jobs:
           New-Item -ItemType Directory -Force -Path $tmp | Out-Null
           Set-Location $tmp
 
-          rellog init
-          rellog add --kind added --target app --body "Smoke Test"
-          rellog status
-          rellog prepare v1.0.0
-          rellog prepare --run v1.0.0
-          rellog ready v1.0.0
+          echo '{"schemaVersion":1,"id":"smoke","revision":1,"intent":"Verify installation","outcome":"CLI runs","releases":{"v1":"included"}}' | rellog record create -
+          rellog record validate
+          rellog record export v1 --format json
+          echo 'CLI runs.' | rellog prepare v1 --notes -
+          echo 'CLI runs.' | rellog prepare v1 --notes - --run
+          echo 'CLI installed.' | rellog amend v1 --notes - --run
+          rellog ready v1 --format json

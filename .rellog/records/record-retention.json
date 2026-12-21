@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "record-retention",
+  "revision": 1,
+  "intent": "Keep the active record store small for ordinary release note workflows while allowing projects to evaluate long-term traceability.",
+  "outcome": "Preparation consumes eligible change records by default after the release artifacts are written. The --keep-records option preserves them; amendments inherit the original policy. Records with other release assignments or reachable from surviving records remain available. Consumed manifest metadata supports readiness and amendments. The generic rellog Skill explains both policies, and rellog's development-specific Skill selects the keep policy experimentally.",
+  "sources": [
+    "issue:50",
+    "commit:27a78163e504261cca2f48821a236fbd80e5fcf7"
+  ],
+  "relations": {
+    "agent-skill": "related",
+    "release-preparation": "extends",
+    "release-readiness": "extends"
+  },
+  "releases": {
+    "v0.2.0": "included"
+  }
+}

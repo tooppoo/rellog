@@ -14,7 +14,7 @@
     {
       "type": "local",
       "path": "./enozunu.kdl",
-      "resolved_path": "/home/agent/workspace/repo/enozunu.kdl"
+      "resolved_path": "/home/agent/workspace/repo/.git/kura/worktrees/0.2.0/enozunu.kdl"
     }
   ],
   "entries": [
@@ -495,6 +495,22 @@
       }
     },
     {
+      "source_name": "rellog-development",
+      "kind": "skill",
+      "source": {
+        "type": "local",
+        "path": "skills/rellog-development",
+        "resolved_path": "/home/agent/workspace/repo/.git/kura/worktrees/0.2.0/skills/rellog-development"
+      },
+      "target_ai": "claude",
+      "target_path": ".claude/skills/rellog-development",
+      "declared_in": {
+        "type": "local",
+        "path": "./enozunu.kdl",
+        "resolved_path": "/home/agent/workspace/repo/.git/kura/worktrees/0.2.0/enozunu.kdl"
+      }
+    },
+    {
       "source_name": "claude",
       "kind": "instruction",
       "source": {
@@ -882,6 +898,22 @@
         },
         "path": "enozunu/base.kdl",
         "resolved_revision": "4bf922b3f4aa2d885864b3be2652e0e97b12e60e"
+      }
+    },
+    {
+      "source_name": "rellog-development",
+      "kind": "skill",
+      "source": {
+        "type": "local",
+        "path": "skills/rellog-development",
+        "resolved_path": "/home/agent/workspace/repo/.git/kura/worktrees/0.2.0/skills/rellog-development"
+      },
+      "target_ai": "codex",
+      "target_path": ".agents/skills/rellog-development",
+      "declared_in": {
+        "type": "local",
+        "path": "./enozunu.kdl",
+        "resolved_path": "/home/agent/workspace/repo/.git/kura/worktrees/0.2.0/enozunu.kdl"
       }
     },
     {

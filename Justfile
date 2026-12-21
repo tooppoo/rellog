@@ -16,8 +16,12 @@ fmt-check:
 vet:
     go vet ./...
 [group('check')]
-test:
+test: e2e
     go test ./...
+[group('check')]
+e2e: build
+    mkdir -p tmp
+    cd tmp && PATH="$PWD/../bin:$PATH" reportage ../e2e/*.repor
 [group('check')]
 vuln:
     go tool govulncheck ./...
@@ -49,8 +53,8 @@ coverage:
     @bash scripts/test/coverage.sh
 
 [group('release')]
-release-tag version:
-    rellog ready {{ version }}
+release-tag version: build
+    ./bin/rellog ready "{{ version }}"
 
     git tag -a {{ version }} -m "rellog {{ version }}"
 

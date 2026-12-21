@@ -1,10 +1,31 @@
 
 enozunu config-version=1 {
+  provider {
+    skills {
+      skill "rellog-development" {
+        local {
+          path "skills/rellog-development"
+        }
+      }
+    }
+  }
   extends {
     git {
       url "https://github.com/tooppoo/catalog-agent-tools"
       branch "main"
       path "enozunu/base.kdl"
+    }
+  }
+  consumer {
+    claude {
+      use-skills "rellog-development" {
+        when "developing rellog or preparing a release of rellog itself"
+      }
+    }
+    codex {
+      use-skills "rellog-development" {
+        when "developing rellog or preparing a release of rellog itself"
+      }
     }
   }
 }

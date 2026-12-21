@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "build-requirement",
+  "revision": 1,
+  "intent": "Build and verify the new implementation on a patched Go toolchain.",
+  "outcome": "The minimum source-build Go version is 1.27.5. The new implementation reduces runtime dependencies and the vulnerability check passed on the release branch.",
+  "sources": [
+    "pr:60",
+    "pr:61",
+    "commit:5a3dc37"
+  ],
+  "evidence": [
+    "https://github.com/tooppoo/rellog/actions/runs/50709519143/job/156476591136",
+    "https://github.com/tooppoo/rellog/actions/runs/50709519102/job/156476590436"
+  ],
+  "releases": {
+    "v0.2.0": "included"
+  }
+}

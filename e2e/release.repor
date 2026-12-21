@@ -1,0 +1,452 @@
+case "preview, prepare and amend a nested release without consuming records" {
+  $ echo '{"schemaVersion":1,"id":"offline","revision":1,"intent":"review","outcome":"local","releases":{"cli/v2":"included","v3":"pending"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ printf '# CHANGELOG\n\n## v1\n\nHistory\n' > CHANGELOG.md && echo 'Preview offline.' > draft
+  assert {
+    exit 0
+  }
+  $ rellog prepare cli/v2 --keep-records --notes draft --format json
+  assert {
+    exit 0
+    stderr empty
+    stdout contains "\"dryRun\":true"
+    stdout contains "Preview offline."
+    stdout contains "planned"
+    stdout contains "withoutEvidence"
+    not {
+      dir <".rellog/releases"> exists
+    }
+    not {
+      dir <".rellog/release-notes"> exists
+    }
+    not {
+      file <"CHANGELOG.md"> contains "cli/v2"
+    }
+  }
+  $ rellog prepare cli/v2 --keep-records --notes draft --run
+  assert {
+    exit 0
+    file <".rellog/release-notes/cli/v2.md"> contains "## cli/v2"
+    file <".rellog/releases/cli/v2.json"> contains "offline"
+    file <".rellog/releases/cli/v2.json"> contains "included"
+    file <"CHANGELOG.md"> contains "Preview offline."
+    file <"CHANGELOG.md"> contains "History"
+    file <".rellog/records/offline.json"> exists
+  }
+  $ rellog prepare cli/v2 --keep-records --notes draft --run --format json
+  assert {
+    exit 5
+    stdout empty
+    stderr contains "RELEASE_EXISTS"
+  }
+  $ echo 'Revised.' | rellog amend cli/v2 --notes -
+  assert {
+    exit 0
+    stdout contains "Revised."
+    file <"CHANGELOG.md"> contains "Preview offline."
+  }
+  $ echo 'Revised.' | rellog amend cli/v2 --notes - --run --format json
+  assert {
+    exit 0
+    stdout contains "completed"
+    file <".rellog/release-notes/cli/v2.md"> contains "Revised."
+    file <"CHANGELOG.md"> contains "Revised."
+    file <"CHANGELOG.md"> contains "History"
+    not {
+      file <"CHANGELOG.md"> contains "Preview offline."
+    }
+  }
+  $ echo 'Revised.' | rellog amend cli/v2 --notes - --run --format json
+  assert {
+    exit 0
+    stdout contains "\"fileChanges\":[]"
+  }
+  $ sed -i 's/Revised/Manual/' CHANGELOG.md && rellog amend cli/v2 --notes draft --run --format json
+  assert {
+    exit 5
+    stderr contains "RELEASE_DRIFT"
+    file <"CHANGELOG.md"> contains "Manual."
+    file <".rellog/release-notes/cli/v2.md"> contains "Revised."
+  }
+}
+
+case "empty decisions differ from missing scope and pending work" {
+  $ rellog prepare v1 --keep-records --run --format json
+  assert {
+    exit 5
+    stderr contains "UNRECORDED"
+    not {
+      dir <".rellog"> exists
+    }
+  }
+  $ echo '{"schemaVersion":1,"id":"docs","revision":1,"intent":"review","outcome":"local","releases":{"v1":"excluded","v2":"pending"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ rellog prepare v2 --keep-records --run --format json
+  assert {
+    exit 5
+    stderr contains "PENDING"
+    not {
+      file <"CHANGELOG.md"> exists
+    }
+  }
+  $ rellog prepare v1 --keep-records --run --format json
+  assert {
+    exit 0
+    file <".rellog/releases/v1.json"> contains "excluded"
+    file <"CHANGELOG.md"> contains "## v1"
+    file <".rellog/release-notes/v1.md"> contains "## v1"
+  }
+}
+
+case "help, invalid flags and unsafe paths do not write" {
+  $ rellog prepare --help
+  assert {
+    exit 0
+    stdout contains "--notes"
+    stdout contains "--run"
+  }
+  $ rellog amend ../v1 --run --format json
+  assert {
+    exit 7
+    stderr contains "INVALID_ARGUMENT"
+  }
+  $ rellog prepare v1 --keep-records --run --dry-run --format json
+  assert {
+    exit 7
+    stdout empty
+    stderr contains "INVALID_ARGUMENT"
+    not {
+      dir <".rellog"> exists
+    }
+  }
+}
+
+case "refuse missing relation, conflict and ambiguous bodies" {
+  $ echo '{"schemaVersion":1,"id":"undo","revision":1,"intent":"undo","outcome":"removed","relations":{"old":"withdraws"},"releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo 'Removed.' | rellog prepare v2 --keep-records --notes - --run --format json
+  assert {
+    exit 3
+    stderr contains "UNRESOLVED_RELATION"
+  }
+  $ echo '{"schemaVersion":1,"id":"old","revision":1,"intent":"add","outcome":"added","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo 'Removed.' | rellog prepare v2 --keep-records --notes - --run --format json
+  assert {
+    exit 3
+    stderr contains "RELEASE_CONFLICT"
+  }
+  $ sed 's/"revision": 1/"revision": 2/;s/"included"/"excluded"/' .rellog/records/old.json | rellog record update -
+  assert {
+    exit 0
+  }
+  $ rellog prepare v2 --keep-records --run --format json
+  assert {
+    exit 3
+    stderr contains "INVALID_NOTES"
+  }
+  $ echo '<!-- rellog:body:end -->' | rellog prepare v2 --keep-records --notes - --run --format json
+  assert {
+    exit 3
+    stderr contains "INVALID_NOTES"
+  }
+  $ rellog prepare v2 --keep-records --notes missing.txt --run --format json
+  assert {
+    exit 2
+    stderr contains "STORAGE_ERROR"
+    not {
+      file <"CHANGELOG.md"> exists
+    }
+    not {
+      dir <".rellog/releases"> exists
+    }
+  }
+}
+
+case "preserve legacy and reject missing or corrupted managed metadata" {
+  $ echo '{"schemaVersion":1,"id":"docs","revision":1,"intent":"review","outcome":"local","evidence":["ci:17"],"releases":{"v1":"included","v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ printf '## v1\n\nHistorical\n' > CHANGELOG.md && mkdir -p .rellog/release-notes && cp CHANGELOG.md .rellog/release-notes/v1.md
+  assert {
+    exit 0
+  }
+  $ echo 'New text' | rellog amend v1 --notes - --run --format json
+  assert {
+    exit 5
+    stderr contains "RELEASE_MISSING"
+    file <".rellog/release-notes/v1.md"> contains "Historical"
+  }
+  $ printf '## Details\n\nNew text\n' | rellog prepare v2 --keep-records --notes - --run --format json
+  assert {
+    exit 0
+    stdout contains "\"unverifiedEvidence\":[\"docs\"]"
+    file <"CHANGELOG.md"> contains "## Details"
+  }
+  $ echo 'Updated' | rellog amend v2 --notes - --run
+  assert {
+    exit 0
+    file <"CHANGELOG.md"> contains "Updated"
+    file <"CHANGELOG.md"> contains "Historical"
+  }
+  $ echo '{}' > .rellog/releases/v2.json
+  assert {
+    exit 0
+  }
+  $ echo 'Overwritten' | rellog amend v2 --notes - --run --format json
+  assert {
+    exit 5
+    stderr contains "RELEASE_DRIFT"
+    file <".rellog/release-notes/v2.md"> contains "Updated"
+  }
+}
+
+case "lock contention and invalid artifact paths fail without overwrites" {
+  $ echo '{"schemaVersion":1,"id":"docs","revision":1,"intent":"review","outcome":"local","releases":{"v1":"excluded"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ mkdir .rellog/write.lock
+  assert {
+    exit 0
+  }
+  $ rellog prepare v1 --keep-records --run --format json
+  assert {
+    exit 5
+    stderr contains "WRITE_BUSY"
+  }
+  $ echo '{"schemaVersion":1,"id":"another","revision":1,"intent":"review","outcome":"local"}' | rellog record create - --format json
+  assert {
+    exit 5
+    stderr contains "WRITE_BUSY"
+    not {
+      file <".rellog/records/another.json"> exists
+    }
+  }
+  $ rmdir .rellog/write.lock && ln -s .. .rellog/releases
+  assert {
+    exit 0
+  }
+  $ rellog prepare v1 --keep-records --format json
+  assert {
+    exit 2
+    stderr contains "STORAGE_ERROR"
+    not {
+      file <"CHANGELOG.md"> exists
+    }
+    not {
+      file <"v1.json"> exists
+    }
+  }
+}
+
+case "malformed legacy body markers and duplicate target headings fail closed" {
+  $ echo '{"schemaVersion":1,"id":"docs","revision":1,"intent":"review","outcome":"local","releases":{"v1":"excluded"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ printf '# CHANGELOG\n\n## other\n<!-- rellog:body:start -->\n' > CHANGELOG.md
+  assert {
+    exit 0
+  }
+  $ rellog prepare v1 --keep-records --run --format json
+  assert {
+    exit 5
+    stderr contains "RELEASE_DRIFT"
+    stderr contains "Fix the CHANGELOG"
+  }
+  $ printf '## v1\n\n## v1\n' > CHANGELOG.md
+  assert {
+    exit 0
+  }
+  $ rellog prepare v1 --keep-records --run --format json
+  assert {
+    exit 5
+    stderr contains "RELEASE_DRIFT"
+    not {
+      dir <".rellog/release-notes"> exists
+    }
+  }
+}
+
+case "restore old content when the last release file cannot be written" {
+  $ echo '{"schemaVersion":1,"id":"docs","revision":1,"intent":"review","outcome":"local","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ printf '# CHANGELOG\n\n## old\n\nHistorical\n' > CHANGELOG.md && cp CHANGELOG.md before && mkdir .rellog/releases && chmod 555 .rellog/releases
+  assert {
+    exit 0
+  }
+  $ status=0; echo 'New release.' | rellog prepare v2 --keep-records --notes - --run --format json || status=$?; chmod 755 .rellog/releases; exit "$status"
+  assert {
+    exit 2
+    stdout empty
+    stderr contains "STORAGE_ERROR"
+    stderr contains "\"state\":\"rolledBack\""
+    not {
+      file <".rellog/release-notes/v2.md"> exists
+    }
+    not {
+      file <".rellog/releases/v2.json"> exists
+    }
+    not {
+      dir <".rellog/write.lock"> exists
+    }
+  }
+  $ cmp before CHANGELOG.md
+  assert {
+    exit 0
+  }
+  $ echo 'New release.' | rellog prepare v2 --keep-records --notes - --run
+  assert {
+    exit 0
+    file <"CHANGELOG.md"> contains "Historical"
+    file <"CHANGELOG.md"> contains "New release."
+  }
+  $ cp CHANGELOG.md log.before && cp .rellog/release-notes/v2.md note.before && cp .rellog/releases/v2.json manifest.before && chmod 555 .rellog/releases
+  assert {
+    exit 0
+  }
+  $ status=0; echo 'Revised release.' | rellog amend v2 --notes - --run --format json || status=$?; chmod 755 .rellog/releases; exit "$status"
+  assert {
+    exit 2
+    stderr contains "STORAGE_ERROR"
+    stderr contains "\"state\":\"rolledBack\""
+  }
+  $ cmp log.before CHANGELOG.md && cmp note.before .rellog/release-notes/v2.md && cmp manifest.before .rellog/releases/v2.json
+  assert {
+    exit 0
+  }
+}
+
+case "keep a CHANGELOG preamble and amend after CRLF checkout" {
+  $ echo '{"schemaVersion":1,"id":"change","revision":1,"intent":"review","outcome":"offline","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ printf '# Changelog\n\nAll notable changes are documented here.\n\n## v1\n\nOld\n' > CHANGELOG.md
+  assert {
+    exit 0
+  }
+  $ printf '\357\273\277First note.\r\n' | rellog prepare v2 --keep-records --notes - --run
+  assert {
+    exit 0
+  }
+  $ { printf '# Changelog\n\nAll notable changes are documented here.\n\n'; cat .rellog/release-notes/v2.md; printf '\n## v1\n\nOld\n'; } > expected && cmp expected CHANGELOG.md
+  assert {
+    exit 0
+  }
+  $ for f in CHANGELOG.md .rellog/release-notes/v2.md .rellog/releases/v2.json; do awk '{printf "%s\r\n",$0}' "$f" > crlf && mv crlf "$f"; done
+  assert {
+    exit 0
+  }
+  $ echo 'First note.' | rellog amend v2 --notes - --run --format json
+  assert {
+    exit 0
+    stdout contains "\"fileChanges\":[]"
+  }
+  $ echo 'Second note.' | rellog amend v2 --notes - --run
+  assert {
+    exit 0
+    file <"CHANGELOG.md"> contains "All notable changes are documented here."
+    file <"CHANGELOG.md"> contains "Second note."
+    file <"CHANGELOG.md"> contains "Old"
+  }
+  $ sed 's/Second note./Edited./' CHANGELOG.md > changed && mv changed CHANGELOG.md && echo 'Third note.' | rellog amend v2 --notes - --run --format json
+  assert {
+    exit 5
+    stderr contains "RELEASE_DRIFT"
+    file <".rellog/release-notes/v2.md"> contains "Second note."
+  }
+}
+
+case "reconcile explicit decisions and reject unresolved amendments" {
+  $ echo '{"schemaVersion":1,"id":"change","revision":1,"intent":"review","outcome":"offline","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ printf '\357\273\277' | rellog prepare v2 --keep-records --notes - --run --format json
+  assert {
+    exit 3
+    stderr contains "INVALID_NOTES"
+  }
+  $ echo 'First note.' | rellog prepare v2 --keep-records --notes - --run
+  assert {
+    exit 0
+  }
+  $ cp CHANGELOG.md log.before && cp .rellog/release-notes/v2.md note.before && cp .rellog/releases/v2.json manifest.before && sed 's/"revision": 1/"revision": 2/;s/"included"/"pending"/' .rellog/records/change.json | rellog record update -
+  assert {
+    exit 0
+  }
+  $ echo 'Pending.' | rellog amend v2 --notes - --run --format json
+  assert {
+    exit 5
+    stderr contains "PENDING"
+  }
+  $ cmp log.before CHANGELOG.md && cmp note.before .rellog/release-notes/v2.md && cmp manifest.before .rellog/releases/v2.json
+  assert {
+    exit 0
+  }
+  $ sed 's/"revision": 2/"revision": 3/;s/"pending"/"excluded"/' .rellog/records/change.json | rellog record update -
+  assert {
+    exit 0
+  }
+  $ printf '\357\273\277' | rellog amend v2 --notes - --run
+  assert {
+    exit 0
+    file <".rellog/releases/v2.json"> contains "excluded"
+    not {
+      file <"CHANGELOG.md"> contains "First note."
+    }
+  }
+  $ sed 's/"revision": 3/"revision": 4/;s/"excluded"/"included"/' .rellog/records/change.json | rellog record update -
+  assert {
+    exit 0
+  }
+  $ echo 'Included again.' | rellog amend v2 --notes - --run
+  assert {
+    exit 0
+    file <"CHANGELOG.md"> contains "Included again."
+    file <".rellog/releases/v2.json"> contains "included"
+  }
+}
+
+case "report a stale staging file and retain its contents" {
+  $ echo '{"schemaVersion":1,"id":"change","revision":1,"intent":"review","outcome":"offline","releases":{"v2":"included"}}' | rellog record create -
+  assert {
+    exit 0
+  }
+  $ echo 'Preserve this file.' > CHANGELOG.md.tmp
+  assert {
+    exit 0
+  }
+  $ echo 'New.' | rellog prepare v2 --keep-records --notes - --run --format json
+  assert {
+    exit 5
+    stderr contains "WRITE_BUSY"
+    stderr contains "CHANGELOG.md.tmp"
+    stderr contains "rolledBack"
+    file <"CHANGELOG.md.tmp"> contains "Preserve this file."
+    not {
+      file <"CHANGELOG.md"> exists
+    }
+    not {
+      file <".rellog/release-notes/v2.md"> exists
+    }
+  }
+  $ rm CHANGELOG.md.tmp && echo 'New.' | rellog prepare v2 --keep-records --notes - --run
+  assert {
+    exit 0
+    file <"CHANGELOG.md"> contains "New."
+  }
+}

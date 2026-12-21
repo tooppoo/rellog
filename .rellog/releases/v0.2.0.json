@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "release": "v0.2.0",
+  "records": [
+    {
+      "id": "agent-skill",
+      "decision": "included",
+      "sha256": "feedc0a14e8d86f24666d425c2af8592408de01cf00cf9cc9b113b8092d1be0a"
+    },
+    {
+      "id": "build-requirement",
+      "decision": "included",
+      "sha256": "523f6e2eb2e54a7f9ec07af32daa017d362474c04f262fcd7c5524b687d4de45"
+    },
+    {
+      "id": "change-records",
+      "decision": "included",
+      "sha256": "77ff5b963921cbc264a1cdbb17e1d58e368b08e6455720c20a7477a55df2fe55"
+    },
+    {
+      "id": "development-tooling",
+      "decision": "excluded",
+      "sha256": "3588eeaffb7fabe1cc2223220a7e1e88d3c1423c5b714b5c3b56dc1ed63d48a6"
+    },
+    {
+      "id": "record-retention",
+      "decision": "included",
+      "sha256": "ccd83ace8fc47da9953c0c6c6aed5739cdc76177261e107c23a609b8faea6fd1"
+    },
+    {
+      "id": "release-preparation",
+      "decision": "included",
+      "sha256": "cece5b1c6d9c6e224b62da2c4f325435fd06a48fd52fd3885cf554836b7aa7cc"
+    },
+    {
+      "id": "release-readiness",
+      "decision": "included",
+      "sha256": "b8e3285460d10c8d72bce69422821108ef044f3054789a3706c404d1a8121cb1"
+    },
+    {
+      "id": "source-lookup",
+      "decision": "included",
+      "sha256": "267159db885190500cd7bea62da92dde53edf9bdce64fc52cbc221208e34d566"
+    }
+  ],
+  "noteSHA256": "a7ce77b476205cb4975e2af9c78af12176569fbcf0a1674fee99c325b12dd068",
+  "retention": "keep"
+}

@@ -12,6 +12,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_ID: ${{ github.ref_name }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -19,13 +21,15 @@ jobs:
           fetch-depth: 0
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
 
-      - uses: tooppoo/rellog-actions/setup@2abfca180ea8f95dc3d77be64b25b4bc33a0b380 # 0.1.0
+      - run: bash scripts/test/install-reportage.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: 'go.mod'
 
-      - name: check release is get ready or not
-        run: rellog ready ${{ github.ref_name }}
+      - name: Check release record readiness
+        run: |
+          just build
+          ./bin/rellog ready "$RELEASE_ID"
 
       - name: Install Syft
         uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0
@@ -40,12 +44,12 @@ jobs:
         run: just license-save
 
       - name: create VERSION file
-        run: echo ${{ github.ref_name }} > VERSION
+        run: printf '%s\n' "$RELEASE_ID" > VERSION
 
       # remove the version header, because GoReleaser will add it automatically.
       - name: create release note file as input
         run: |
-          sed '/^## /d' .rellog/release-notes/${{ github.ref_name }}.md \
+          sed '1{/^## /d;}' ".rellog/release-notes/$RELEASE_ID.md" \
             > "${{ runner.temp }}/release-notes.md"
 
       - name: Run GoReleaser

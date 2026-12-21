@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "rellog change record v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "revision", "intent", "outcome"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "revision": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+    "intent": {"$ref": "#/$defs/text"},
+    "outcome": {"$ref": "#/$defs/text"},
+    "sources": {
+      "$ref": "#/$defs/refs",
+      "description": "Exact source references searchable with record list --source.",
+      "examples": [["issue:50", "pr:61", "commit:abc123", "pr:https://example.org/team/project/pull/3"]]
+    },
+    "evidence": {"$ref": "#/$defs/refs"},
+    "relations": {
+      "type": "object",
+      "description": "Keys are other record IDs. The CLI also rejects self-relations.",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"enum": ["related", "extends", "withdraws", "supersedes"]}
+    },
+    "releases": {
+      "type": "object",
+      "propertyNames": {"pattern": "^(?!.*[\\r\\n\\u0000])(?!(?:.*/)?(?:\\.{1,2}|\\s*)(?:/|$))[^/]+(?:/[^/]+)*$"},
+      "additionalProperties": {"enum": ["pending", "included", "excluded"]}
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$"},
+    "text": {"type": "string", "pattern": "\\S"},
+    "refs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/text"}
+    }
+  }
+}

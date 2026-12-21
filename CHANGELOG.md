@@ -1,5 +1,40 @@
 # CHANGELOG
 
+## v0.2.0
+
+<!-- rellog:body:start -->
+This release redesigns rellog around persistent change records. Capture the intent and outcome of a change while its context is available, then use the selected records to write and review release notes.
+
+### Breaking changes and migration
+
+- Versioned JSON change records under `.rellog/records/` replace the entry-based workflow and interactive form. Use `rellog record create`, `update`, `validate`, `list` and `export`. Initialization is unnecessary.
+- `prepare` and `amend` accept a reviewed Markdown body through `--notes FILE` or `--notes -`. Both preview by default and write with `--run`. `ready` requires a release manifest and uses the new structured diagnostics. Use `--format json` for automation.
+- Existing release notes and CHANGELOG history are preserved. Finish entry-based releases with v0.1.4 or manually create and review change records before migrating. Legacy entries and configuration are not converted automatically.
+
+### Change records and traceability
+
+- Record a stable identity, intent, outcome, source and evidence references, and explicit relations such as extensions, withdrawals and replacements. Assign release-specific pending, included or excluded decisions. Keep records across releases when later reuse is needed.
+- Retrieve related work with `rellog record list --source REF` using references such as `issue:50`, `pr:61` or `commit:ID`. Export the selected release as JSON. Revision checks and idempotent writes support noninteractive human and AI workflows.
+
+### AI-assisted drafting
+
+- The rellog Skill guides change capture, updates, review and Markdown drafting from a release export. It includes an isolated runnable example and can be installed manually or through enozunu.
+- CLI help includes the record and manifest schemas and runnable command examples.
+
+### Release management
+
+- Prepare or amend a release using its explicit ID. rellog writes a Markdown release note, updates CHANGELOG and saves a manifest containing selected record identities, decisions and content hashes. A deliberately empty release can be prepared when all scoped records are explicitly excluded.
+- Preparation consumes eligible records by default after writing the release artifacts. Pass `--keep-records` to retain them, including for future reuse. Records needed by other releases or surviving references remain available. Amendment inherits the original retention policy; the manifest retains consumed decisions and hashes.
+- Pending decisions, broken relations, conflicting withdrawals or replacements and inconsistent managed artifacts prevent preparation. Existing historical sections and introductory text are preserved. Content comparison tolerates CRLF conversion, and cooperating writers use exclusive staging and rollback on write errors.
+- `rellog ready RELEASE-ID` performs a read-only check of the current record selection and prepared artifacts. It detects changed live records, note or CHANGELOG drift, missing artifacts and outstanding writes. Consumed entries remain represented by the manifest. Missing or unverified evidence is reported for review. Human approval, external evidence validation and publication remain the responsibility of the release process.
+
+### Build requirements
+
+Building from source now requires Go 1.27.5 or newer. Runtime dependencies have been reduced.
+
+See the project README and `rellog --help` for the new workflow.
+<!-- rellog:body:end -->
+
 ## v0.1.4
 
 ### changed

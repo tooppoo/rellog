@@ -6,103 +6,96 @@
 [![CodeQL](https://github.com/tooppoo/rellog/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/tooppoo/rellog/actions/workflows/github-code-scanning/codeql)
 [![Dependency Graph](https://github.com/tooppoo/rellog/actions/workflows/dependabot/update-graph/badge.svg)](https://github.com/tooppoo/rellog/actions/workflows/dependabot/update-graph)
 
-Git log is not a release log.
+**Git log is not a release log.**
 
-`rellog` is a VCS-independent CHANGELOG and release-note-file management tool.
+rellog keeps the purpose, result and supporting evidence of a change together while the context is still available. A person or an AI agent can record the final outcome once across several commits or pull requests. At release time, the same CLI supplies a deterministic set of records for review and writing.
 
-It is inspired by the [changesets](https://github.com/changesets/changesets) workflow, but it is not compatible with `changesets` and does not manage versions. Its scope is limited to collecting explicit changelog entries, preparing plain Markdown release-note files, and updating `CHANGELOG.md`.
+## Try it
 
-## Quick Start
+This branch introduces a **breaking CLI change** for [Phase 1 of #50](https://github.com/tooppoo/rellog/issues/50). Build with Go 1.27 and run from the project root. No initialization, Git metadata, interactive input or AI runtime is required.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/tooppoo/rellog/refs/heads/main/install.sh | sh
+go build -o bin/rellog ./cmd/rellog
+bin/rellog record create - <<'JSON'
+{
+  "schemaVersion": 1,
+  "id": "offline-preview",
+  "revision": 1,
+  "intent": "Let reviewers inspect notes without network access",
+  "outcome": "Preview reads local records offline",
+  "sources": ["issue:42"],
+  "evidence": ["ci:run-318"],
+  "releases": {"cli/v2": "included"}
+}
+JSON
+bin/rellog record validate
+bin/rellog record list --source issue:42
+bin/rellog record export cli/v2 --format json
 ```
 
-## Position
+Use `issue:42`, `pr:61` or `commit:<ID>` in `sources` to connect related work. A lookup returns every record with that exact reference.
 
-`rellog` is based on a small distinction: Git history records how work happened, while changelogs and release notes explain what changed.
+Review and commit `.rellog/records/offline-preview.json` alongside the change. To revise it, edit a separate copy, increment `revision` and run `bin/rellog record update FILE`. See the [record and CLI contract](docs/records.md) and [JSON Schema](schema/record.schema.json).
 
-It does not try to infer final release notes from commits, pull requests, issues, or Conventional Commits. Instead, it expects explicit changelog entries written by humans at the level the change should be communicated.
+## Prepare a release
 
-It also leaves version numbers, package manifests, tags, publishing, and GitHub Releases to the tools and conventions of each project. A release id is supplied from the outside when release notes and `CHANGELOG.md` are prepared.
+Write the user-facing Markdown body from the included outcomes. Review the decisions, the evidence references and the draft, then use the explicit release ID.
 
-The background for this position is described in [docs/philosophy.md](docs/philosophy.md).
+```sh
+printf 'Preview release notes offline.\n' > notes.md
+bin/rellog prepare cli/v2 --notes notes.md
+bin/rellog prepare cli/v2 --notes notes.md --run
+bin/rellog ready cli/v2
+```
 
-## Concept
+The first command taking a release ID previews the note and planned files. The second writes the note, CHANGELOG and a manifest describing the selected records, then consumes eligible records. Pass `--keep-records` to preserve the full records for later use. Use `amend` with a full replacement body for revisions. `ready` checks the prepared artifacts against the current release scope without writing files. See the [release contract](docs/releases.md) and `rellog prepare --help`.
 
-The central unit is a changelog entry: a small JSON file that describes a change at the level it should be communicated in release notes. Entries are accumulated before release preparation and then consumed into a release-note file and `CHANGELOG.md`.
+## Agent skill and runnable example
 
-`rellog add-empty` can create an explicit empty changelog entry when there is nothing changelog-worthy to mention. This lets normal releases and intentionally empty releases follow the same preparation flow.
+The [rellog skill](skills/rellog/SKILL.md) guides an agent through recording an outcome, updating a related record and drafting Markdown from a release export. Use a build that supports `record list --source`. To try it from this checkout without writing to your project's record store, run the following with a POSIX shell and `mktemp`.
 
-Release notes prepared by `rellog` are plain Markdown files under `.rellog/release-notes/`. They are project-managed artifacts that can be inserted into `CHANGELOG.md`, reviewed, and reused by other release tooling.
+```sh
+go build -o bin/rellog ./cmd/rellog
+PATH="$PWD/bin:$PATH" sh skills/rellog/scripts/example.sh
+```
 
-Entries can include `links`: explicit `http` or `https` references to issue trackers, pull requests, design notes, messages, documentation, or other supporting context. Links are optional per entry but the `links` key is always present. Because generated release notes and changelogs may be public, private URLs should be added only when that is appropriate for the project.
+The example prints progress on stderr and a single JSON export on stdout. Ask the agent to draft notes for `cli/v2` from that export and list open decisions separately. Compare the result with the sample draft in the skill.
 
-## Basic workflow
+For manual installation, copy the entire `skills/rellog` directory to `.agents/skills/rellog` or `.claude/skills/rellog` in the consuming project. Put the CLI on PATH. Alternatively, with a sibling checkout named `rellog`, use this enozunu manifest and run `enozunu summon` in the consuming project. Merge the entries into an existing manifest if needed.
 
-1. Add a changelog entry while implementing, reviewing, or finalizing a change.
-2. If there is nothing to mention, add an explicit empty entry.
-3. Prepare release notes for a supplied release id.
-4. Update `CHANGELOG.md` from the prepared release notes.
-5. Remove consumed pending entries.
-6. Before publishing, require the prepared release-note file for the release id.
+```kdl
+enozunu config-version=1 {
+  provider {
+    skills {
+      skill "rellog" {
+        local {
+          path "../rellog/skills/rellog"
+        }
+      }
+    }
+  }
+  consumer {
+    codex {
+      use-skills "rellog"
+    }
+  }
+}
+```
 
-See [docs/workflow.md](docs/workflow.md) for the intended workflow.
+Neither enozunu nor an AI runtime is required to run the example or use the CLI.
 
-## What rellog does
+## What belongs here
 
-`rellog` is intended to:
+- Capture intent, outcome, source references, evidence references and explicit relationships. Keep the meaning that would be hard to reconstruct from a diff. Leave conversation logs, intermediate reasoning and evidence payloads at their sources.
+- Select records by explicit release ID. Missing evidence, unresolved relations and pending decisions need review. People and agents interpret the impact and write the notes. rellog does not infer changes from Git, invoke an LLM or approve claims.
+- Leave version selection, manifest edits, tags, builds, publishing, deployment and workflow orchestration to external tools.
 
-- initialize `.rellog/`;
-- create changelog entry files;
-- create an explicit empty entry when there is nothing to mention;
-- validate entry format and required metadata;
-- list pending entries;
-- reject release-note preparation when there are no pending entries;
-- prepare `.rellog/release-notes/<release-id>.md` from pending entries;
-- update `CHANGELOG.md` with prepared release notes;
-- require a prepared release-note file for a release id;
-- support GitHub Actions that create CHANGELOG update pull requests.
+## Upgrading
 
-## What rellog does not do
+The new binary uses change records and supports preparing and amending managed release notes while retaining historical Markdown, CHANGELOG sections, config and pending entries. Keep [v0.1.4](https://github.com/tooppoo/rellog/releases/tag/v0.1.4) for the existing entry workflow. The new readiness check requires a managed manifest. See [migration and retention](docs/records.md#migration-and-retention) before upgrading. [Installation instructions](docs/installation.md) target published builds.
 
-`rellog` does not:
+## Development
 
-- decide the next version;
-- update `package.json`, `Cargo.toml`, `pyproject.toml`, or any other package manifest;
-- create Git tags;
-- publish packages, binaries, or artifacts;
-- create GitHub Releases;
-- treat `.rellog/release-notes/*.md` as GitHub Release Notes;
-- generate final release notes directly from commit history;
-- require Conventional Commits;
-- provide compatibility with Changesets file semantics.
+When developing rellog itself, follow the [project-specific skill](skills/rellog-development/SKILL.md), selected by this repository's enozunu manifest. For the project's own releases, explicitly pass `--keep-records` when preparing or amending release notes so we can evaluate record retention across releases.
 
-## When not to use rellog
-
-`rellog` is probably not the right tool when:
-
-- commit history is already clean enough to be the primary changelog source;
-- the project wants Conventional Commits based generation;
-- version bumping and package publishing should be managed by the same tool;
-- the project needs Changesets compatibility;
-- the team wants fully automatic release-note inference without explicit changelog entries.
-
-In those cases, commit-history based changelog generators or ecosystem-specific release automation may be a better fit.
-
-## Documentation
-
-- [Installation](docs/installation.md)
-- [Commands](docs/commands.md)
-- [Configuration](docs/configuration.md)
-- [GitHub Action: ready](actions/ready/READMD.md)
-- [GitHub Action: create release note](actions/create-release-note/README.md)
-- [Workflow](docs/workflow.md)
-- [Git Ignore policy](docs/ignore-policy.md)
-- [Files](docs/files.md)
-- [Generated release notes](.rellog/release-notes/)
-- [Philosophy](docs/philosophy.md)
-
-## Project status
-
-`rellog` is currently in early design. The initial goal is a small, VCS- and runtime-independent CLI for managing changelog entries, preparing plain Markdown release-note files, and updating `CHANGELOG.md`.
+Run `just test` for Go tests and [reportage E2E scenarios](e2e/README.md). `just ci` also checks combined coverage, formatting, vet, vulnerabilities and licenses. Tool versions live in [mise.toml](mise.toml).
