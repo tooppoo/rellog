@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "distribution-version",
+  "revision": 1,
+  "intent": "Ensure distributed binaries identify the version being released.",
+  "outcome": "GoReleaser injects the packaged version into rellog's CLI version variable. Snapshot smoke tests compare --version with the archive version on Unix and Windows.",
+  "sources": [
+    "pr:63",
+    "https://github.com/tooppoo/rellog/actions/runs/50742600510"
+  ],
+  "relations": {
+    "build-requirement": "extends"
+  },
+  "releases": {
+    "v0.2.0": "included"
+  }
+}

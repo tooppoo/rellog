@@ -6,6 +6,8 @@ builds:
   - id: rellog
     main: ./cmd/rellog
     binary: rellog
+    ldflags:
+      - -s -w -X github.com/tooppoo/rellog.version={{ .Version }}
     env:
       - CGO_ENABLED=0
     goos:
