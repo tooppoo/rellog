@@ -178,16 +178,14 @@ func (p *report) render(format string) int {
 			_, _ = fmt.Fprintln(out, c.State, c.Action, c.Path)
 		}
 		switch s := p.Result.(type) {
+		case readyResult:
+			_, _ = fmt.Fprintln(out, "Ready", s.Release)
+			printEvidence(out, s.WithoutEvidence, s.UnverifiedEvidence)
 		case releaseResult:
 			if p.DryRun {
 				_, _ = fmt.Fprint(out, s.Note)
 			}
-			if len(s.WithoutEvidence) > 0 {
-				_, _ = fmt.Fprintln(out, "No evidence references:", s.WithoutEvidence)
-			}
-			if len(s.UnverifiedEvidence) > 0 {
-				_, _ = fmt.Fprintln(out, "Unverified evidence references:", s.UnverifiedEvidence)
-			}
+			printEvidence(out, s.WithoutEvidence, s.UnverifiedEvidence)
 			if len(p.FileChanges) == 0 {
 				_, _ = fmt.Fprintln(out, "No changes")
 			}
@@ -215,6 +213,15 @@ func (p *report) render(format string) int {
 	return p.ExitCode
 }
 
+func printEvidence(out *os.File, missing, unverified []recordID) {
+	if len(missing) > 0 {
+		_, _ = fmt.Fprintln(out, "No evidence references:", missing)
+	}
+	if len(unverified) > 0 {
+		_, _ = fmt.Fprintln(out, "Unverified evidence references:", unverified)
+	}
+}
+
 func execute(args []string) int {
 	var format string
 	var sources []string
@@ -237,7 +244,7 @@ func execute(args []string) int {
 		showHelp(cmd, args)
 		if cmd == group {
 			_, _ = fmt.Fprint(cmd.OutOrStdout(), "\nRecord JSON Schema\n", recordSchema)
-		} else if cmd.Name() == "prepare" || cmd.Name() == "amend" {
+		} else if cmd.Name() == "prepare" || cmd.Name() == "amend" || cmd.Name() == "ready" {
 			_, _ = fmt.Fprint(cmd.OutOrStdout(), "\nRelease manifest JSON Schema\n", releaseSchema)
 		} else {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "\nRun 'rellog record --help' for the JSON Schema and a dry-run example.")
@@ -301,12 +308,25 @@ func execute(args []string) int {
 		cmd.Flags().BoolVar(&dry, "dry-run", false, "Preview without writing (default)")
 		root.AddCommand(cmd)
 	}
+	root.AddCommand(&cobra.Command{
+		Use:     "ready RELEASE-ID",
+		Short:   "Check the release record and prepared artifacts without writing files.",
+		Long:    "Check the current release scope, manifest, note and CHANGELOG. Evidence references remain advisory and unverified.",
+		Example: "  rellog ready cli/v2 --format json",
+		Run: func(cmd *cobra.Command, args []string) {
+			p.Command = "ready"
+			if len(args) != 1 || !validReleasePath(releaseID(args[0])) || format != "text" && format != "json" {
+				p.Error = usage()
+				return
+			}
+			p.Error = p.ready(releaseID(args[0]))
+		}})
 	cmd, err := root.ExecuteC()
 	if err != nil {
 		p.Error = usage()
-		if cmd != nil && (cmd.Name() == "prepare" || cmd.Name() == "amend") {
+		if cmd != nil && (cmd.Name() == "prepare" || cmd.Name() == "amend" || cmd.Name() == "ready") {
 			p.Command = cmd.Name()
-			p.DryRun = true
+			p.DryRun = cmd.Name() != "ready"
 		} else if cmd != nil && cmd.Parent() == group {
 			p.Command = "record." + cmd.Name()
 		}
@@ -316,7 +336,7 @@ func execute(args []string) int {
 			}
 		}
 	}
-	if p.Error != nil && p.Error.Category == "usage" && (p.Command == "prepare" || p.Command == "amend") {
+	if p.Error != nil && p.Error.Category == "usage" && (p.Command == "prepare" || p.Command == "amend" || p.Command == "ready") {
 		p.Error.Recovery = "Run rellog " + p.Command + " --help and check the release ID and flags."
 	}
 	if p.Error == nil && p.Result == nil {

@@ -6,10 +6,12 @@ import (
 	"path/filepath"
 )
 
+const writeLock = ".rellog/write.lock"
+
 // Serialize cooperating writers while reading the release scope and updating
 // the shared CHANGELOG. Read-only operations never take a lock.
 func lockStore() (func(), *diagnostic) {
-	const path = ".rellog/write.lock"
+	const path = writeLock
 	err := os.Mkdir(path, 0700)
 	if errors.Is(err, os.ErrExist) {
 		return nil, &diagnostic{"WRITE_BUSY", "conflict", "Another writer holds the project write lock.", true, "Retry once the writer finishes. Remove a stale lock only after checking for active writers.", nil, path, ""}

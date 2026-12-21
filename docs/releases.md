@@ -48,4 +48,18 @@ Exit statuses extend the [record CLI contract](records.md#operations).
 | 3 | INVALID_NOTES |
 | 5 | UNRECORDED, PENDING, RELEASE_EXISTS, RELEASE_MISSING, RELEASE_DRIFT |
 
-The release workflow continues using its legacy readiness check until the new `ready` command is implemented.
+## Readiness
+
+```sh
+rellog ready cli/v2 --format json
+```
+
+The command reads the current record store and checks the requested release. Success requires a nonempty, entirely decided scope, valid relations, a matching managed manifest with exactly the selected IDs, decisions and normalized record hashes, and the generated note and corresponding CHANGELOG section. The note must match the stored hash and the expected note structure for the decisions. CRLF conversion is accepted. Changes to other releases alone do not invalidate the selection.
+
+The command rejects a visible project write lock, residual staging files for the requested note or manifest, the CHANGELOG staging file and record staging files (including records not yet installed). It checks for these before returning success and never creates a lock or modifies files. Run it in a quiescent project. A read-only check cannot reserve a snapshot against a concurrent writer or subsequent filesystem changes.
+
+A successful JSON envelope includes `result.ready: true`, `release`, the ID-sorted manifest `records`, and `withoutEvidence` and `unverifiedEvidence` lists. Human-readable output reports readiness and those evidence lists. Evidence is advisory. The structural check does not verify external evidence, human approval, semantic accuracy of prose, completeness of unknown changes, or the software's fitness for publication. Apply project-specific approval or publication policies externally.
+
+Failures use the existing diagnostic envelope on stderr. Exit 5 covers incomplete or changed release state, including `RECORD_DRIFT` for a changed record set or content and `WRITE_BUSY` for active or interrupted writes. Repair the issue identified by the diagnostic. Use `amend` after reviewing an updated scope, or restore mismatched artifacts from version control. Input, filesystem and usage errors retain exits 3, 2 and 7.
+
+This repository's release workflow and local release-tag recipe build the current CLI and invoke the new readiness check before release operations. Historical entry-based releases without manifests use the old CLI.

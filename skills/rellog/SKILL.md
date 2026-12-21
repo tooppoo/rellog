@@ -59,7 +59,7 @@ rellog prepare "$release_id" --notes notes.md --format json
 rellog prepare "$release_id" --notes notes.md --run --format json
 ```
 
-Check the preview's note, record decisions and evidence status before the write. For an existing managed release use `amend` with the full revised body. Omit `--notes` for an entirely excluded release. The CLI generates the release heading and boundary markers. Keep these generated lines out of the input. The write preserves the records and produces a note, manifest and CHANGELOG section. Report any rollback failures and review the resulting files. The project's approval policy determines when to perform the write.
+Check the preview's note, record decisions and evidence status before the write. For an existing managed release use `amend` with the full revised body. Omit `--notes` for an entirely excluded release. The CLI generates the release heading and boundary markers. Keep these generated lines out of the input. The write preserves the records and produces a note, manifest and CHANGELOG section. Report any rollback failures and review the resulting files. The project's approval policy determines when to perform the write. Run `rellog ready "$release_id" --format json` afterward and before release operations. Review the reported evidence gaps separately. A successful check establishes structural readiness only.
 
 ## Try an isolated example
 
