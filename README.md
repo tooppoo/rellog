@@ -80,15 +80,19 @@ sh skills/rellog/scripts/example.sh
 
 The example prints progress on stderr and a single JSON export on stdout. Ask the agent to draft notes for `cli/v2` from that export and list open decisions separately. Compare the result with the sample draft in the skill.
 
-For manual installation, copy the entire `skills/rellog` directory to `.agents/skills/rellog` or `.claude/skills/rellog` in the consuming project. Put the CLI on PATH. Alternatively, with a sibling checkout named `rellog`, use this enozunu manifest and run `enozunu summon` in the consuming project. Merge the entries into an existing manifest if needed.
+For manual installation, copy the entire `skills/rellog` directory to `.agents/skills/rellog` or `.claude/skills/rellog` in the consuming project. Put the CLI on PATH.
+
+When use [enozunu](https://github.com/tooppoo/enozunu), insert following entries into an existing `enozunu.kdl` manifest.
 
 ```kdl
 enozunu config-version=1 {
   provider {
     skills {
       skill "rellog" {
-        local {
-          path "../rellog/skills/rellog"
+        git {
+          url "https://github.com/tooppoo/rellog"
+          branch "main"
+          path "skills/rellog"
         }
       }
     }
