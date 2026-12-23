@@ -99,7 +99,11 @@ enozunu config-version=1 {
   }
   consumer {
     codex {
-      use-skills "rellog"
+      use-skills "rellog" {
+        when "completing a change whose intent or outcome should be preserved for future releases"
+        when "reviewing, revising, or tracing existing change records"
+        when "selecting changes for a release, drafting or reviewing release notes, or preparing, amending, or checking the readiness of a release"
+      }
     }
   }
 }
